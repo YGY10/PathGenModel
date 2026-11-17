@@ -1,5 +1,17 @@
 # PathGenModel 研究交接
 
+## 2026-11-17：固定Guide/导航的道路几何受控训练完成，四组均通过
+
+用户明确授权执行诊断训练并提交代码。新协议README_ROAD_CONDITIONING_EXPERIMENT.md；脚本scripts/run_road_conditioning_experiment.py；配置configs/road_conditioning_experiment_v1.json。
+完整输出outputs/road_conditioning/20261117_v2；可迁移报告/summary/配置/逐组history/图片在research_artifacts/road_conditioning_20261117。v1为未压缩padding的未完成运行，保留不计结果。
+固定同一直线Guide、straight导航；输入仅一条物理车道的两条完整curb，无噪声/歧义。道路独立生成GT；训练96参数族×相反横移=192条，验证24族48条，测试16独立族×9横移=144条。主测试112条(-3..+3m)，幅度外推±4m另列32条；共享生成公式，不能称任意几何泛化。
+原结构/原XY Loss不变，无RL/道路loss；scratch与原混合权重初始化各seed42/43，最多120轮，best只按val选。实际CPU；仅移除全mask的30padding列以加速，预测与梯度数值等价有测试。
+同112条：原权重ADE1.083867、道路响应增益.006214、中心线出道路57.14%；scratch42/43 ADE.052059/.102787，预训练初始化42/43 .043618/.049249；四组响应1.0111–1.0282、出道路0，清空BEV ADE1.1486–1.2870。事前门槛ADE<.2、增益.8–1.2、全部出口可测、出道路案例≤5%、空BEV至少差两倍，四组均通过。
+实际32点边界编码的几何中心基线主测试ADE.006018m；summary内原guide/几何baseline为全144条范围，主范围比较用main_baselines.json。
+±4m外推ADE：scratch42 .3151/scratch43 .4835/pretrained42 .2103/pretrained43 .2196，外推显著退化。违规仅路径中心线，非车身/闭环。
+结论：证明现结构和XY监督可以学习这项干净、目标明确的道路依赖；原权重未可靠迁移该关系。优先测试城市场景中固定Guide变化道路/GT的成对监督，再配固定道路多Guide不改GT及旧数据回放。不能证明实际路口失败仅数据原因，未排除复杂多车道关联/编码/优化问题，也未评实验权重旧val保持，不能替代正式城市模型。
+14项相关测试通过；模型/Loss/编码源SHA已核验未变。训练过程仅补充无出口时指标None防护；后处理补充同范围基线与对照图，不改训练与选权重规则。此前手绘档案、删除和其他未提交代码保留。
+
 ## 2026-11-08：局部参考支持边界组与单侧偏移
 
 用户要求已实现：GT参考模式both/left/right，左右select多选（Ctrl/Cmd），支持1左+多右等同边界片段组合。

@@ -1,0 +1,79 @@
+{
+  "data_seed": 171117,
+  "train_families": 96,
+  "val_families": 24,
+  "test_families": 16,
+  "train_amplitude_abs_m": [
+    0.4,
+    3.5
+  ],
+  "test_amplitudes_m": [
+    -4,
+    -3,
+    -2,
+    -1,
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "width_m": [
+    3.2,
+    4.0
+  ],
+  "transition_start_m": [
+    8.0,
+    20.0
+  ],
+  "transition_length_m": [
+    25.0,
+    40.0
+  ],
+  "bend_fraction": [
+    -0.1,
+    0.1
+  ],
+  "training_seeds": [
+    42,
+    43
+  ],
+  "initializations": [
+    "scratch",
+    "pretrained"
+  ],
+  "init_checkpoint": "outputs/training_road_mixed_guide_aug_v1/best.pt",
+  "epochs": 120,
+  "min_epochs": 30,
+  "patience": 18,
+  "minimum_improvement_m": 0.0002,
+  "target_val_ade_m": 0.04,
+  "target_consecutive_epochs": 5,
+  "batch_size": 16,
+  "learning_rate": 0.0001,
+  "weight_decay": 0.01,
+  "cpu_threads": 1,
+  "device": "auto",
+  "model": {
+    "d_model": 128,
+    "nhead": 4,
+    "encoder_layers": 2,
+    "decoder_layers": 2,
+    "ff_dim": 256,
+    "dropout": 0.1
+  },
+  "loss": {
+    "position_weight": 1.0,
+    "second_difference_weight": 0.1,
+    "position_beta_m": 1.0,
+    "second_difference_beta_m": 0.1,
+    "exclude_start": true
+  },
+  "success_thresholds": {
+    "id_ade_max_m": 0.2,
+    "response_gain_min": 0.8,
+    "response_gain_max": 1.2,
+    "empty_to_normal_ade_ratio_min": 2.0,
+    "id_centerline_outside_case_fraction_max": 0.05
+  }
+}

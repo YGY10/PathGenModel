@@ -1,0 +1,28 @@
+{
+  "guide": {
+    "samples": 112,
+    "ade_m": 1.0876060411919106,
+    "fde_m": 1.7172122320388186,
+    "lateral_mae_indexed_m": 1.0857147858361031,
+    "response_gain": 0.0,
+    "exit_cross_section_coverage": 1.0,
+    "exit_lateral_mae_m": 1.7142857142857142,
+    "response_sign_accuracy": 0.0,
+    "monotonic_pair_fraction": 1.0,
+    "centerline_outside_case_fraction": 0.5714285714285714,
+    "mean_outside_length_m": 25.641968274416374
+  },
+  "encoded_boundary_midpoint": {
+    "samples": 112,
+    "ade_m": 0.006017925460155439,
+    "fde_m": 0.0024304716171178234,
+    "lateral_mae_indexed_m": 0.004803221815167224,
+    "response_gain": 1.0000000054548892,
+    "exit_cross_section_coverage": 1.0,
+    "exit_lateral_mae_m": 2.8205769402640206e-08,
+    "response_sign_accuracy": 1.0,
+    "monotonic_pair_fraction": 1.0,
+    "centerline_outside_case_fraction": 0.0,
+    "mean_outside_length_m": 0.0
+  }
+}

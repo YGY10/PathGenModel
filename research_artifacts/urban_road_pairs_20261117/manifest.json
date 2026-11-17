@@ -1,0 +1,88 @@
+{
+  "config": {
+    "seed": 261117,
+    "kinds": [
+      "junction_left",
+      "junction_straight",
+      "junction_right",
+      "addition_left",
+      "addition_straight",
+      "addition_right"
+    ],
+    "families_per_kind": {
+      "train": 4,
+      "val": 2,
+      "test": 2
+    },
+    "road_amplitudes_m": {
+      "train": [
+        -0.8,
+        0.8
+      ],
+      "val": [
+        -0.8,
+        0.8
+      ],
+      "test": [
+        -1.0,
+        0.0,
+        1.0
+      ]
+    },
+    "guide_biases_m": [
+      -0.25,
+      0.0,
+      0.25
+    ],
+    "qualities": [
+      "clean",
+      "fragmented"
+    ],
+    "max_geometry_attempts": 20
+  },
+  "reports": {
+    "train": {
+      "samples": 576,
+      "families": 24,
+      "road_groups": 288,
+      "guide_groups": 192,
+      "supplied_tokens": 10710,
+      "retained_tokens": 10710
+    },
+    "val": {
+      "samples": 288,
+      "families": 12,
+      "road_groups": 144,
+      "guide_groups": 96,
+      "supplied_tokens": 5142,
+      "retained_tokens": 5142
+    },
+    "test": {
+      "samples": 432,
+      "families": 12,
+      "road_groups": 144,
+      "guide_groups": 144,
+      "supplied_tokens": 8136,
+      "retained_tokens": 8136
+    }
+  },
+  "files": {
+    "audit/test.jsonl": "63c29cf7aa478231efe512c2de7ae7bfd435d70bd4c8e25f7b4d559e065b7eaa",
+    "audit/train.jsonl": "7dda8a818f4a4f758d7cb6e61b87ff0a0af7b72aa1f29f8eb1d7d68789312c8e",
+    "audit/train_guide_follows_road.jsonl": "5a54d24b98baa5c1a169e9c6973ab249cd743656d1d180cd71342a3a4b5564ee",
+    "audit/val.jsonl": "25d2820561e5aabd162ffc35426d7ba160f07472a4d7dd7064074704bba3031a"
+  },
+  "status": "synthetic urban pilot, visual review required before scaling",
+  "training_started": false,
+  "limitations": [
+    "Two early poses only; independent parameter families share the same generation formulas.",
+    "Exit lane identity screened using physical geometry; ambiguous generated cases rejected and recorded.",
+    "Perception quality is a new controlled mild setting, not calibrated real-world statistics.",
+    "Full road containment concerns path centre only, not vehicle dynamics or collision clearance."
+  ],
+  "environment": {
+    "python": "3.10.21",
+    "numpy": "1.26.4"
+  },
+  "generator_sha256": "059d89b313dbe989882d7fa9c005bce8e4cf7c101877f32592514370b6754394"
+}

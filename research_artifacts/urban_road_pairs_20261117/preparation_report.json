@@ -1,0 +1,364 @@
+{
+  "train": {
+    "gt_path": {
+      "ade_valid_m": 0.0,
+      "road_response_gain": 1.0,
+      "exit_section_coverage": 1.0,
+      "guide_output_spread_m": 0.0,
+      "centerline_outside_case_fraction": 0.0
+    },
+    "reference_line": {
+      "ade_valid_m": 0.5738622657325084,
+      "road_response_gain": 0.0,
+      "exit_section_coverage": 1.0,
+      "guide_output_spread_m": 0.4805659592784893,
+      "centerline_outside_case_fraction": 0.0
+    }
+  },
+  "val": {
+    "gt_path": {
+      "ade_valid_m": 0.0,
+      "road_response_gain": 1.0,
+      "exit_section_coverage": 1.0,
+      "guide_output_spread_m": 0.0,
+      "centerline_outside_case_fraction": 0.0
+    },
+    "reference_line": {
+      "ade_valid_m": 0.5963146691933682,
+      "road_response_gain": 0.0,
+      "exit_section_coverage": 1.0,
+      "guide_output_spread_m": 0.4819753268110049,
+      "centerline_outside_case_fraction": 0.0
+    }
+  },
+  "test": {
+    "gt_path": {
+      "ade_valid_m": 0.0,
+      "road_response_gain": 1.0,
+      "exit_section_coverage": 1.0,
+      "guide_output_spread_m": 0.0,
+      "centerline_outside_case_fraction": 0.0
+    },
+    "reference_line": {
+      "ade_valid_m": 0.5264800594584494,
+      "road_response_gain": 0.0,
+      "exit_section_coverage": 1.0,
+      "guide_output_spread_m": 0.48268908602053695,
+      "centerline_outside_case_fraction": 0.0
+    }
+  },
+  "rejections": [
+    {
+      "family": "urban_pair_train_junction_left_002",
+      "seed": 261317,
+      "reason": "warped drivable invalid: Ring Self-intersection[-3.34856897407564 -180]"
+    },
+    {
+      "family": "urban_pair_train_junction_left_002",
+      "seed": 261318,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_train_junction_left_003",
+      "seed": 261417,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_train_junction_left_003",
+      "seed": 261418,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_train_junction_left_003",
+      "seed": 261419,
+      "reason": "warped drivable invalid: Self-intersection[-6.98154417797563 -180]"
+    },
+    {
+      "family": "urban_pair_train_junction_right_001",
+      "seed": 281217,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_train_junction_right_001",
+      "seed": 281218,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_train_junction_right_001",
+      "seed": 281219,
+      "reason": "warped drivable invalid: Self-intersection[-6.7525226902015 -180]"
+    },
+    {
+      "family": "urban_pair_train_junction_right_001",
+      "seed": 281220,
+      "reason": "warped drivable invalid: Self-intersection[-7.43249336458873 -180]"
+    },
+    {
+      "family": "urban_pair_train_junction_right_001",
+      "seed": 281221,
+      "reason": "warped drivable invalid: Ring Self-intersection[-7.38690286765348 -14.1425529200012]"
+    },
+    {
+      "family": "urban_pair_train_junction_right_001",
+      "seed": 281222,
+      "reason": "warped drivable invalid: Ring Self-intersection[-3.52975736810324 -12.3409040935159]"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281317,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281318,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281319,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281320,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281321,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281322,
+      "reason": "warped drivable invalid: Self-intersection[-3.75331598802428 -180]"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281323,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281324,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281325,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281326,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281327,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_train_junction_right_002",
+      "seed": 281328,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_val_junction_left_001",
+      "seed": 1261217,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_val_junction_left_001",
+      "seed": 1261218,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_val_junction_left_001",
+      "seed": 1261219,
+      "reason": "warped drivable invalid: Self-intersection[-7.21886448020618 -180]"
+    },
+    {
+      "family": "urban_pair_val_junction_left_001",
+      "seed": 1261220,
+      "reason": "warped drivable invalid: Ring Self-intersection[-3.74361990944082 -12.5585817195465]"
+    },
+    {
+      "family": "urban_pair_val_junction_left_001",
+      "seed": 1261221,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_val_junction_straight_000",
+      "seed": 1271117,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_val_junction_straight_000",
+      "seed": 1271118,
+      "reason": "warped drivable invalid: Self-intersection[-3.66868179761396 -180]"
+    },
+    {
+      "family": "urban_pair_val_junction_straight_000",
+      "seed": 1271119,
+      "reason": "warped drivable invalid: Self-intersection[-6.78634257212171 -180]"
+    },
+    {
+      "family": "urban_pair_val_junction_straight_000",
+      "seed": 1271120,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_val_junction_straight_000",
+      "seed": 1271121,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_val_junction_straight_000",
+      "seed": 1271122,
+      "reason": "warped drivable invalid: Ring Self-intersection[-3.32642106856979 -13.3601635809213]"
+    },
+    {
+      "family": "urban_pair_val_junction_straight_001",
+      "seed": 1271217,
+      "reason": "warped drivable invalid: Ring Self-intersection[-3.46408469956916 -12.3127087863627]"
+    },
+    {
+      "family": "urban_pair_val_junction_right_000",
+      "seed": 1281117,
+      "reason": "warped drivable invalid: Self-intersection[-3.615120433421 -180]"
+    },
+    {
+      "family": "urban_pair_val_junction_right_000",
+      "seed": 1281118,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_val_junction_right_000",
+      "seed": 1281119,
+      "reason": "warped drivable invalid: Ring Self-intersection[-6.92752761839488 -13.6629651724312]"
+    },
+    {
+      "family": "urban_pair_val_junction_right_000",
+      "seed": 1281120,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_val_junction_right_001",
+      "seed": 1281217,
+      "reason": "warped drivable invalid: Ring Self-intersection[-7.04742405254667 -13.8514079535718]"
+    },
+    {
+      "family": "urban_pair_test_junction_left_000",
+      "seed": 2261117,
+      "reason": "warped drivable invalid: Ring Self-intersection[-3.7319794448731 -13.5391854550877]"
+    },
+    {
+      "family": "urban_pair_test_junction_left_000",
+      "seed": 2261118,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_test_junction_left_000",
+      "seed": 2261119,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_test_junction_left_000",
+      "seed": 2261120,
+      "reason": "warped drivable invalid: Self-intersection[-3.40757380988129 -180]"
+    },
+    {
+      "family": "urban_pair_test_junction_left_000",
+      "seed": 2261121,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_test_junction_left_000",
+      "seed": 2261122,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_test_junction_left_000",
+      "seed": 2261123,
+      "reason": "warped drivable invalid: Self-intersection[-7.17257450211618 -180]"
+    },
+    {
+      "family": "urban_pair_test_junction_left_001",
+      "seed": 2261217,
+      "reason": "warped drivable invalid: Ring Self-intersection[-3.30112367314559 -13.1281945775748]"
+    },
+    {
+      "family": "urban_pair_test_junction_left_001",
+      "seed": 2261218,
+      "reason": "warped drivable invalid: Self-intersection[-6.96121077256567 -180]"
+    },
+    {
+      "family": "urban_pair_test_junction_right_000",
+      "seed": 2281117,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_test_junction_right_000",
+      "seed": 2281118,
+      "reason": "warped drivable invalid: Ring Self-intersection[-3.74718257977866 -180]"
+    },
+    {
+      "family": "urban_pair_test_junction_right_000",
+      "seed": 2281119,
+      "reason": "warped drivable invalid: Self-intersection[-3.51363711238205 -180]"
+    },
+    {
+      "family": "urban_pair_test_junction_right_000",
+      "seed": 2281120,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_test_junction_right_001",
+      "seed": 2281217,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_test_junction_right_001",
+      "seed": 2281218,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    },
+    {
+      "family": "urban_pair_test_junction_right_001",
+      "seed": 2281219,
+      "reason": "Deformed GT outside physical road"
+    },
+    {
+      "family": "urban_pair_test_junction_right_001",
+      "seed": 2281220,
+      "reason": "32-token truncation: reduce context or inspect physical fragments"
+    }
+  ],
+  "preflight": {
+    "ready": false,
+    "issues": [
+      "Missing old_train: outputs/road_mixed_v2/audit/train.jsonl",
+      "Missing old_val: outputs/road_mixed_v2/audit/val.jsonl",
+      "Initialization SHA mismatch: expected ab1965af887610c8bba23afa631813682d83f14476db1f8d139b5eee0190e23e, actual 82d39a118bf2aec7cd60082f9959a680f7055ffc5116675230480e14bd238398; same filename is not sufficient"
+    ],
+    "paths": {
+      "train": "outputs/urban_road_pairs/20261117_v1/audit/train.jsonl",
+      "val": "outputs/urban_road_pairs/20261117_v1/audit/val.jsonl",
+      "test": "outputs/urban_road_pairs/20261117_v1/audit/test.jsonl",
+      "train_guide_follows_road": "outputs/urban_road_pairs/20261117_v1/audit/train_guide_follows_road.jsonl",
+      "init": "outputs/training_road_mixed_guide_aug_v1/best.pt",
+      "old_train": "outputs/road_mixed_v2/audit/train.jsonl",
+      "old_val": "outputs/road_mixed_v2/audit/val.jsonl",
+      "val_truth": "outputs/urban_road_pairs/20261117_v1/val_truth.json",
+      "test_truth": "outputs/urban_road_pairs/20261117_v1/test_truth.json",
+      "manifest": "outputs/urban_road_pairs/20261117_v1/manifest.json"
+    },
+    "fingerprints": {
+      "init": "82d39a118bf2aec7cd60082f9959a680f7055ffc5116675230480e14bd238398",
+      "train": "7dda8a818f4a4f758d7cb6e61b87ff0a0af7b72aa1f29f8eb1d7d68789312c8e",
+      "val": "25d2820561e5aabd162ffc35426d7ba160f07472a4d7dd7064074704bba3031a",
+      "test": "63c29cf7aa478231efe512c2de7ae7bfd435d70bd4c8e25f7b4d559e065b7eaa",
+      "train_guide_follows_road": "5a54d24b98baa5c1a169e9c6973ab249cd743656d1d180cd71342a3a4b5564ee"
+    }
+  }
+}

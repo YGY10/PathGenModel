@@ -1,0 +1,14 @@
+{
+  "train_path": "outputs/handdrawn_pose_pilot/20261112_v1/audit/train.jsonl",
+  "val_path": "outputs/handdrawn_pose_pilot/20261112_v1/audit/val.jsonl",
+  "init_checkpoint": "outputs/training_road_mixed_guide_aug_v1/best.pt",
+  "output_dir": "outputs/training_handdrawn_pose_pilot_v1",
+  "device": "cuda",
+  "cpu_threads": 1,
+  "seed": 42,
+  "epochs": 40,
+  "batch_size": 16,
+  "learning_rate": 0.00002,
+  "weight_decay": 0.01,
+  "early_stop_patience": 8
+}

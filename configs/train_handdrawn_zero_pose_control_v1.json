@@ -1,0 +1,34 @@
+{
+  "init_checkpoint": "outputs/training_road_mixed_guide_aug_v1/best.pt",
+  "device": "cuda",
+  "cpu_threads": 1,
+  "seed": 42,
+  "batch_size": 16,
+  "learning_rate": 2e-05,
+  "weight_decay": 0.01,
+  "train_path": "outputs/handdrawn_zero_pose_control/20261112_v1/audit/train.jsonl",
+  "val_path": "outputs/handdrawn_zero_pose_control/20261112_v1/audit/val.jsonl",
+  "output_dir": "outputs/training_handdrawn_zero_pose_control_v1",
+  "epochs": 9,
+  "early_stop_patience": 0,
+  "train_repeat": 4,
+  "learning_rate_by_epoch": [
+    2e-05,
+    2e-05,
+    2e-05,
+    2e-05,
+    2e-05,
+    2e-05,
+    1e-05,
+    1e-05,
+    1e-05
+  ],
+  "checkpoint_epochs": [
+    1,
+    9
+  ],
+  "evaluation_groups": {
+    "heldout_all_poses": "outputs/handdrawn_pose_pilot/20261112_v1/audit/val.jsonl"
+  },
+  "experiment": "Exact zero-pose subset, matched optimizer update count and historical LR schedule; held-out07 untouched."
+}

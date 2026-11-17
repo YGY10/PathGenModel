@@ -12,6 +12,179 @@
 结论：证明现结构和XY监督可以学习这项干净、目标明确的道路依赖；原权重未可靠迁移该关系。优先测试城市场景中固定Guide变化道路/GT的成对监督，再配固定道路多Guide不改GT及旧数据回放。不能证明实际路口失败仅数据原因，未排除复杂多车道关联/编码/优化问题，也未评实验权重旧val保持，不能替代正式城市模型。
 14项相关测试通过；模型/Loss/编码源SHA已核验未变。训练过程仅补充无出口时指标None防护；后处理补充同范围基线与对照图，不改训练与选权重规则。此前手绘档案、删除和其他未提交代码保留。
 
+## 2026-11-16：新手绘左转案例与15次CPU对照，用户允许两个出口车道
+
+用户新场景outputs/scene_editor/20261116_164847_773889，推理outputs/custom_inference/20261116_165911_535854，半LR epoch001，navleft，3lane/2curb/1cross全保留，无GT。用户认为结果合理，异步明确line2/line3与line3/line1两条带都可以，重点避沿/平顺；禁止按Guide更近line2/3就称选错目标。
+新增scripts/review_custom_left_case.py、tests/test_custom_left_review.py，输出outputs/custom_case_review/20261116_left_v2/{summary.json,findings.md,models.png,counterfactuals.png,gallery.html}，v1为初次较小干预版保留。
+15次CPU推理：baseline/epoch1/epoch2原输入三例，epoch1清空/去curb/去lane/去cross、全BEV平顺法向位移±1/±3m、Guide局部±.4m、navstraight/right。源hash不变，无训练。CPU复现GPUmax.000650m。
+原路径进入line3/1可接受带，未与给定curb中心线相交，距最近观测curb5.919m；Guide距curb2约.319m且无中心线交点。基线也能同类合理左转，baseline相对epoch1平均路径差.468m，epoch2差.233m，不能归因全部微调。
+清空BEV输出变化1.230m，去curb1.377m、去lane.592m、去cross.161m；输入影响明确但清空BEV仍走允许带并避所给curb，不能单凭原图推定避沿由curb约束驱动。
+±1m道路位移仍保持合法带，微小输出响应不能单独判错；+3m全BEV远端平顺法向移动（ego附近不动，Guide/nav固定）预测只变.133m，出口响应-.123m反向，4截面均超出给定两车道带；-3m变.315m、响应+.317反向，恰进入另一允许带。最外line1为虚线，未给物理道路面，不能称真实越界或车身碰撞。支持几何位置跟随不稳。
+Guide局部±.4m，输出变约.19m，仍在允许带；nav改straight变1.524m/right4.152m。
+起步pred1=(1.154,-.692)，首步1.346m、朝向-30.96度，下一段约+17度，方向跳约48.25度；先右偏再左转。用户认可宏观路径不等于起步可执行性已证明。
+2项测试通过：两可接受道路带分类；去输入后仍以原几何评价（避免空BEV时trivially无curb/unknownband）；查看三权重图及反事实总图。结论是部分能力与输入关联已有，未稳定学会按道路边界修正；本例无GT不报ADE。未来该例采用可行带而非单GT作唯一正确性定义。
+
+## 2026-11-16：用户完成半LR回放，第2轮达到预设双目标门槛
+
+读取outputs/training_handdrawn_replay_half_lr_v1保存metrics/predictions，无训练或模型推理。
+best_epoch2：custom train1.098294→.591222、07原位.379924→.290290（约-23.6%），旧整体.2387576→.2502219（约+4.80%，满足预设5%）。last9 train.422413/07.365366/旧.2488958，继续训练未改善综合目标。
+epoch1：07.306864、旧.2425997（+1.61%），旧路口.6219729、分流.0796786；best2旧路口.6307094、分流.0868224，基线.6161334/.0766944，所以分流best2仍约+13.2%（绝对约1cm），不能只看整体5%说完全保持能力。
+出口40–60m横偏 baseline.247779→epoch1.103556→best2.163070→last9.275409；全程横向.246747→.127091→.118593→.189954，沿程.271468→.264907→.252886→.297046。两个候选取舍不同，epoch1偏保旧/出口横向，best2偏07整体ADE。
+07四posebest1.123801（baseline1.227509），但+5m .926846→.964547，位姿稳定性尚未解决。
+保存分析outputs/training_handdrawn_replay_half_lr_v1/review_20261116/{findings.md,summary.json,epoch_001_comparison.png,best_comparison.png}，只读取既有数组作图。
+建议停止仅围绕07继续扫学习率；保留epoch_001.pt与best.pt作实验候选，准备少量未参与训练/调参的独立新原型作测试，并看道路违规/横向指标后再决定几何loss。07反复开发验证不应再作为独立泛化证明。未创建新训练配置/未启动训练。
+
+## 2026-11-16：回放学习率减半对照配置就绪，用户执行
+
+用户同意仅减半LR并要求命令。新增configs/train_handdrawn_replay_half_lr_v1.json，从原始mixed_guide_aug best初始化；不从已微调权重resume。
+与replay_v1配置严格仅三字段不同：learning_rate2e-5→1e-5、逐轮LR前6轮1e-5/后3轮5e-6、output_dir=outputs/training_handdrawn_replay_half_lr_v1。14/2采样、9轮270更新、seed、数据及5%guard完全不变。
+README_HANDDRAWN_REPLAY.md附命令；配置对比与全部输入存在性检查通过，新训练输出目录尚不存在。未运行训练或推理。
+命令：python scripts/train_handdrawn_pilot.py --config configs/train_handdrawn_replay_half_lr_v1.json。
+
+## 2026-11-12：用户完成14/2回放，遗忘明显缓解，第1轮07有改善但旧阈值未通过
+
+读取outputs/training_handdrawn_replay_v1保存metrics和预测，无训练/重推理。9轮完成，best_epoch0，保存规则正常执行。
+自定义train ADE baseline1.098294→epoch1.609492→epoch9.342413；07原位.379924→.299174→.427231。旧val.2387576→.2526344→.2491955；相较仅原位第9轮旧val.495995，回放明显缓解退化。两项选择条件没有同轮同时满足。
+第1轮旧val+5.81%，预设5%上限.2506955，超过约1.94mm，因此拒选best；不是优化没运行，不应事后放宽阈值宣称成功。旧路口ADE.616133→.631216→.623957；旧分流.076694→.090053→.088255，分流相对退化仍需看。
+07出口40–60m五横截面20Guide平均绝对横偏baseline.247779→epoch1.134729→epoch9.220457；全程横向.246747→.112181→.185359，沿程.271468→.265977→.369128。第1轮确有横向修正收益。
+07四pose平均1.227509→1.128911→1.203859；epoch1后退2.256956/原位.299174/+5 .952820/+10 1.006692，不是全部pose都显著改善。
+报告outputs/training_handdrawn_replay_v1/review_20261112/{findings.md,summary.json,comparison_epoch1.png,comparison_epoch9.png}从保存数组生成。
+结论：回放（同时减少人工梯度暴露）有益，尚无满足旧+新目标的选中权重；不应将best0等同完全失败。建议下一轮固定14/2、划分、总更新量，仅将实际LR日程减半，从原始混合模型重新开始，不加RL/几何loss或新数据混淆。该新配置尚未创建，未启动任何新训练。单07只属开发验证。
+
+## 2026-11-12：14旧+2人工原位回放训练入口准备，用户自行执行
+
+用户同意先回放对照，要求给指令。未训练、未模型推理。
+新增Dataset/replay.py（懒加载ReplayDataset、每批固定14/2的MixedReplayBatchSampler）、configs/train_handdrawn_replay_v1.json、tests/test_replay.py、README_HANDDRAWN_REPLAY.md。
+扩展scripts/train_handdrawn_pilot.py的可选replay/external_evaluation_groups/empty_bev_groups/selection_guard；默认旧配置仍有效。旧数据缺prototype/pose/valid_mask时用metadata分组并默认全GT有效，增加旧val的by_scene_type输出。
+初始化原mixed_guide_aug best（SHA ab1965...），custom原位train120/07val20，旧池road_mixed_v2/audit/train.jsonl51462条。每批14旧+2自定义，固定9轮×30步=270更新，总3780旧/540新抽取；相同实际LR前6轮2e-5/后3轮1e-5，模型/XY Loss不改，无RL/道路loss/新Guide缓存增强。
+初始与最后/best/epoch1/9自动评自定义train、07原位、07四pose、旧完整val6291；旧val不开额外EmptyBEV，其他组保留。每轮还评旧val供best选择：07val改善且旧整体ADE≤baseline×1.05才选best，last和epoch1/9仍保存。5%为工程选择阈值，不保证分组或安全；若全部未过，best仍epoch0。
+所有池World交集检查通过；每epoch随机pool排列，batch内去重且精确14/2，set_epoch可断点复现。旧训练逐条读取，不把743MB原JSONL全量编码缓存。旧val90.9MB读入缓存供重复评估。
+只读验证outputs/replay_preparation/20261112_v1/validation.json：120/20、51462/6291、9轮所有batch比例、真实混合batch张量shape/有限/valid、源分组与SHA检查。训练输出outputs/training_handdrawn_replay_v1当前不存在。实际旧val16条经prepare_sample编码与原始encode_sample逐张量精确相等。
+测试：新回放3项+原有15项；CLI --help/py_compile/diff检查通过。没有调用模型forward/backward或optimizer.step。
+命令：python scripts/train_handdrawn_pilot.py --config configs/train_handdrawn_replay_v1.json。日志含old_val/[guard rejected]，后者是性能阈值而非权限拒绝。数据回放同时减少人工梯度暴露，若有效不能只归因为回放本身，不能宣称新道路泛化或碰撞已解决。
+
+## 2026-11-12：旧验证确认原位小样本微调损害已有能力
+
+用户自行评估forgetting_check_v1/baseline和zero_pose_epoch9，同6291样本/90World，data_manifest SHA完全相同、train world overlap均空。未重新推理/训练。
+旧整体ADE .2387576→.4959954（约2.08倍），FDE.3392345→.5601710；旧路口1890行ADE.6161334→.8819618，分流4401行.0766944→.3302430（约4.31倍）；近1–20m ADE.0875334→.3576375。中位数.08710→.39081，广泛退化而非仅少数尾部异常。
+结合手绘训练原型ADE1.098→.141及留出07 .380→.794，证据支持窄分布小样本专门微调的过拟合与旧分布遗忘/退化；不再仅是07特殊或新增pose的问题。仍不证明模型结构充分/仅数据根因。
+汇总outputs/forgetting_check_v1/comparison.json。建议保留原mixed_guide_aug模型作初始化，停止仅手绘反复微调；下一轮优先旧训练数据回放+少量自定义样本（可约90/10，具体采样另准备），模型/XY Loss暂保持，联合检查旧val和07。不要从已退化epoch9继续，也不要把增加同源Guide当作独立道路覆盖。用户未要求启动新训练，本轮没有训练。
+
+## 2026-11-12：用户完成原位对照，移除pose未恢复07泛化
+
+本机读取outputs/training_handdrawn_zero_pose_control_v1的metrics/history/predictions，没有训练或重推理。
+best_epoch0，原位07基线ADE.379924，第1轮.599693，第9轮.793551；train原位1.098294→.433798→.141295。best.pt因此保留预训练原权重，last/epoch_009是真正9轮微调后。
+共同原位样本/同30步每轮/同实际LR比较：多pose第1轮train.498386/07.362507，zero第1轮train.433798/07.599693；多pose第9轮train.161617/07.773571，zero第9轮train.141295/07.793551。旧多pose的训练指标在此均取其原位子集，不能直接用旧总train.1741比较新train.1413。
+旧四pose07共80条ADE：zero第1轮1.146369、第9轮1.447292；多pose分别1.112285/1.380971。
+原位07出口横偏baseline.247779，zero epoch1.745749、epoch9.697177（向左），旧多poseepoch1.126、epoch9.122。不能把位姿增广一概视为祸首；它在本次出口指标反而更好。
+zero第9轮07正常/空BEV .793551/.438342，baseline.379924/.620398；训练后这例BEV贡献反转。只能说BEV驱动的修正泛化差，未定位具体模块缺陷。
+报告outputs/training_handdrawn_zero_pose_control_v1/review_20261112/{comparison.json,findings.md,matched_epoch9.png}从保存预测生成，检查ID顺序对齐，已查看三栏原位轨迹图。
+结论：只用少量原型微调即会拟合已见而使07退化，新增pose不是充分解释；继续扩同源Guide或加轮不支持。需要独立几何覆盖和保留旧分布的回放对照；仅一个07开发验证，不足证明仅数据原因或旧整体任务遗忘，模型几何关联能力仍未排除。
+
+## 2026-11-12：07位姿审核与原位140条匹配训练量对照已准备，未训练
+
+用户同意先查位姿并准备原位对照，训练仍由用户运行。本轮没有模型推理或优化。
+新增scripts/prepare_zero_pose_control.py、tests/test_zero_pose_control.py、README_ZERO_POSE_CONTROL.md、configs/train_handdrawn_zero_pose_control_v1.json。
+数据outputs/handdrawn_zero_pose_control/20261112_v1/audit：精确筛选旧JSONL原位行，不改字段，train120（01–06）/val20（07）/all140；所有GT掩码81点全有效，无延伸GT。原数据/权重不动，init SHA与旧实验provenance匹配。
+审核pose07_audit.json/findings.md：共同世界GT最大误差1.2e-13m、反变换1.4e-14；同Guide共同出口横截面最大漂移.00162m；共同BEV世界几何误差最大.03701m（设定≤.05平顺偏差），多边形顶点误差浮点级、语义一致。没有找到GT/Guide/BEV使用不同变换或世界站位错位。
+但+5/+10 ego yaw相对原位为-32.55°/-38.18°，保留初始GT相对车头偏差，是未验证的位姿增广约定而非纯平移/车辆动力学；GT首1m弦方向原位3.63°、新pose约11°。Guide尾部用了不必要的切向外推（source scene仍有长曲线）；距已供原Guide最近距离最大.00578m，不支持解释米级横漂。感知可见性仍未证实。
+原位训练对照120独立样本重复4次/轮，等效480行、batch16、30步/轮；固定9轮270步，不早停，严格沿用旧有效LR前6轮2e-5/后3轮1e-5（旧history记录scheduler后LR，不能误用第6轮1e-5）。旧初始checkpoint/seed/模型/XY Loss不变。
+扩展scripts/train_handdrawn_pilot.py可选train_repeat、learning_rate_by_epoch、checkpoint_epochs、evaluation_groups；旧配置默认行为不变。原位20val选best，额外heldout_all_poses仅评旧07四pose80条；存并评epoch_001/epoch_009，比较固定步数而非只比选择标准不同的best。
+输出outputs/training_handdrawn_zero_pose_control_v1当前不存在。命令：python scripts/train_handdrawn_pilot.py --config configs/train_handdrawn_zero_pose_control_v1.json。预期原位基线train/val约1.0983/.3799m。
+15项相关测试通过，额外读入编码120行/构造重复loader验证30步、140原位行精确子集、分组无交集、初始化SHA匹配，CLI帮助和编译/差异检查通过。数据/报告已完成，未启动训练。
+
+## 2026-11-12：比较目标选错 vs 横向几何修正，结论以07为限
+
+用户要求直接比较并给结论。新增scripts/analyze_handdrawn_pilot_geometry.py、tests/test_handdrawn_geometry_diagnostic.py；仅读保存预测，无训练或重新推理。
+报告outputs/training_handdrawn_pose_pilot_v1/geometry_review_20261112/{summary.json,exit_cross_sections.csv,exit_lateral_by_pose.png,findings.md}。
+方法：以用户确认GT的同一世界40/45/50/55/60m处法向横截面对比所有4pose×20Guide。出口参考道路带为原始line_3左/line_1右，GT位于其间；观测非物理真值，不等于车身碰撞安全。07 GT的centering_history确为line_3单侧右偏1.75m、站位20–60，因此目标参考身份有依据。
+出口平均绝对横偏 baseline/best/last：-5m2.033/1.369/1.134，原位.248/.126/.122，+5m.797/.917/1.288，+10m.878/.835/1.261。各pose100截面：best原位/+5/+10均100/100目标观测带内，-5为91内9右界外；last为100/100/95/96内（顺序-5/0/+5/+10），共9右界外。所有模型/pose均没有落入左侧相邻道路带的截面。
+Guide出口横偏各pose均.647m，模型原位可修到.12m，但+5/+10 last向右偏到1.3m，支持修正随pose/观测变化不稳，而非目标Guide换了另一出口。
+训练集逐点局部法向误差baseline1.222→best.499→last.155m，说明训练几何拟合确实改善；同序号切向误差.194→.107→.054m。
+07原位last整体ADE.774，但出口横偏.122、全程同序号切向误差.635，不能将ADE全部解释为未居中；全程横向误差.328，入口/中段仍可能偏。出口中心正确与逐点纵向对应准确是不同问题。
+结论需收窄：本轮07主要表现为目标带内偏右、边界控制与跨pose一致性不稳，兼有沿程对应误差；没看到普遍跳到左侧另一出口车道。不能推广所有路口或证明内部lane身份正确。下一步适合固定世界出口稳定性/横向指标与沿程指标分开验证，暂不凭此增加目标lane监督或把loss改成观测中点。
+2项诊断测试（反向/多交点、纯纵向误差仍居中）通过。已查看出口图，旧结果保留。
+
+## 2026-11-12：用户完成560条pilot微调，拟合明显、07留出迁移不稳
+
+用户自行训练epoch9早停，best1；本机已存在同结果，读取baseline/best/last指标与预测，无重训/模型推理。
+可信ADE train：1.24949→best.52908→last.17411；07留出1.22751→best1.11229→last1.38097。Guide留出.93578，best仍差于Guide。
+07按pose baseline/best/last：-5m 2.57429/2.05743/2.01077；0m .37992/.36251/.77357；+5m .92685/1.02878/1.36878；+10m 1.02898/1.00043/1.37076。best整体收益主要由后退pose贡献，原位仅小改善，last原位也退化。
+last训练正常/空BEV .17411/.73141，表明训练原型BEV有益；last留出1.38097/1.36897，收益不迁移。不能据拟合好排除模型/损失问题，也不能声称旧任务遗忘（尚未评旧验证集）。
+从保存预测创建outputs/training_handdrawn_pose_pilot_v1/review_20261112/{findings.md,heldout_07_by_pose.png}，4pose全程和近处对比baseline/best/last，显示Guide01单例，表格指标仍是20Guide均值。已查看图。
+结论：少数原型上可吸收监督，出现明显拟合与留出退化；无泛化成功或碰撞修复结论。建议不延长本轮，先检查07后退的合成观测/GT/姿态，再用原型分组多折对照/更多独立原型；若要评微调遗忘再做旧数据回放或旧验证对照。用户未授权新的训练，本轮未启动。
+
+## 2026-11-12：560条七原型位姿数据生成，训练由用户执行
+
+用户问是否可生成7×20×4并小训练，随后明确“不用你来训练，数据生成后给命令”。没有启动任何训练或模型推理。
+新增scripts/build_handdrawn_pose_dataset.py、scripts/train_handdrawn_pilot.py、configs/train_handdrawn_pose_pilot_v1.json、README_HANDDRAWN_POSE_PILOT.md、tests/test_handdrawn_pilot.py。
+数据outputs/handdrawn_pose_pilot/20261112_v1：560唯一ID，每原型80、每pose140；audit/train480（01–06）/val80（完整07路口右转）/all560。04/05/06相关分流共同训练侧；prototype_family分组无交集。gallery.html含各类四pose图。
+除01沿用已审核联合近端入口外，其余六类使用一般规则：仅源线起点在GT原位附近才向后延伸，远处路口出口不补穿无标线区；仅足够长、沿道路方向的远端可延伸，短片段/横向路沿保持有限终点。多边形刚体变换，不能当开放线延长。其他六类位姿仍是未经用户逐图确认的假设，明确写generation.json和预览。
+每pose20Guide的BEV/GT/nav/gt_valid_mask逐字段一致，原位准确复现已有140Guide。所有编码有限/无32token截断/GTGuide81点弧长、后退车身无标线相交检查通过，原7源SHA未改变。
+生成末尾summary因numpy int序列化失败，已修代码，并仅补齐manifest/gallery；所有560数据先前已成功写入，不重写样本。后修零位预览漏显示多边形，只更新预览annotation/png，输入JSONL不改。
+微调入口不改原模型或原PathLoss，复用valid_mask屏蔽超出手绘GT覆盖的推测点（位置与二阶差分均屏蔽）。cuda强制可用才跑，不静默回落CPU；seed42/lr2e-5/batch16/40epoch/8早停/worker0。从本机mixed_guide_aug best（已核对epoch90,.2387576）初始化，输出outputs/training_handdrawn_pose_pilot_v1（当前不存在）。不是从头或原任务resume。
+脚本自动比较baseline/last/best的训练与留出可信ADE、按原型/pose分组、EmptyBEV及叠加图；best允许epoch0，避免留出从未改善却选劣化模型。评估主指标仅可信GT点，末可信点误差不必是80mFDE；常规evaluate.py不屏蔽，勿混用。
+训练命令：python scripts/train_handdrawn_pilot.py --config configs/train_handdrawn_pose_pilot_v1.json。--resume last.pt及--evaluate-only --checkpoint best.pt入口见README。
+10项相关测试通过，另零位多边形预览修正后专用2项重验通过；检查全部预览资源/数据路径存在、唯一ID/480-80划分/所有源hash，CLI --help及编译通过。只检查/帮助，没有启动优化或模型基线推理。
+限制：仅7原型、单一07留出，并无广泛道路泛化结论；6新pose感知未人工确认，GT掩码不等于感知可信；ADE不能代替路沿/车身碰撞评估。用户可先浏览生成图再运行训练。
+
+## 2026-11-12：后退5m压线问题修正，前进结果保留
+
+用户认可pose预览+5/+10m，但指出-5m贴线。复核旧v2 ego到line_2仅.255m，各边界独立外推造成入口与GT不协调。
+prepare改用extend_lane_entry：line_1/2沿向后GT形成3.5m共同入口，line_3/4延续相邻车道边界；3m五次Hermite过渡保留源端点/切向，只改变推测近端。GT、Guide和ego位置不移动。
+当前outputs/pose_observation_preview/20261112_v4/gallery.html，后退局部图pose_0/preview.png带示意4.5×1.8m车身。v3有同样几何，v4另修正不同推测标签之间绘图漏掉连接边造成的虚假小缺口，旧版保留。
+后退中心到两界1.7507/1.7306m，示意车身未相交，最近仅.1024m（原始GT航向相对车头20度导致，不能称真实安全余量宽裕）。3.5m车道/车身尺寸为明确假设。
+5项测试通过：原位/前进5/10与旧外推结果几何一致到1e-9、原始观测不动、后退线距/车身无相交、采样和坐标共同路线检查。README_POSE_OBSERVATION_PREVIEW更新。源数据保留，未模型推理/训练。后退新假设仍待用户审核。
+
+## 2026-11-12：右转专用道四个ego位置观测假设预览已生成
+
+用户确认140Guide合理，要求第一个原型沿GT后退5/前进5、10m，并授权自行推测感知片段消失、延长和新出现情况。未要求训练/模型推理。
+新增scripts/build_pose_observation_preview.py、tests/test_pose_observation_preview.py、README_POSE_OBSERVATION_PREVIEW.md。
+当前outputs/pose_observation_preview/20261112_v2/gallery.html，world.png/comparison.png及pose_0..3各input/annotation/preview。v1因numpy整数JSON写出失败未完成，保留。
+原位观测/GT/Guide/nav逐字段完全保留，其他pose以相同世界GT定位并刚体变换；新GT仍81点未来80m。原GT仅80.7m，后退和前进超出部分按端点切向推测延伸，Guide同样延伸；annotation区分inferred_mask。世界图和自车视角标新增紫色点线及GT/Guide的推测点线。
+line_2/3按有限合流短线，前进10m退到后方3.5m站位窗口外而消失；其余长线远端每前进1m露出1m，curb_1露出1.4m。后退近端推测延长，远端缩短；line_5保留原起点不向后造分支。新增仅为走向延续，未发明新lane。形状误差跨pose相关，不逐帧独立重抽；无侧向/XY FOV裁剪。
+原GT初始切线相对ego约-20度，其他pose保持这个初始航向偏差（仅施加GT相对航向变化），避免原位被悄悄旋转；这是增广假设，不是严格车辆动力学仿真。
+四pose可见源数6/6/6/4，所有编码无截断/有限，GT起点0/弧长81点、逆变换、共同GT世界站点、短线消失、可复现3项测试通过；所有画廊资源存在、源SHA不变。已查看四视角和+10m局部图。当前全部推测待用户审核，不能作为已确认物理真值直接训练。
+
+## 2026-11-09：七原型固定GT多Guide候选140例已生成
+
+用户授权先每原型20Guide，BEV/导航/GT固定；不延伸曲线、不移动ego、不换目标。
+新增scripts/build_handdrawn_multiguide.py、tests/test_handdrawn_multiguide.py、README_HANDDRAWN_MULTIGUIDE.md。
+当前outputs/handdrawn_multiguide/20261109_v2/gallery.html，01–07每例20json/contact_sheet.png/displacement.png/annotation.json/original_input.json；总candidates.jsonl140例。v1因编码键名误写guide_points中止，当前已改为实际guide，v1不完整保留。
+四类确定性平顺法向形变（中段偏移、前段弯曲、后段弯曲、S形）×幅度[-.45,-.25,-.10,+.20,+.40]m。变形源站位0–60m，起点及60m后源几何不动；每条沿新弧长重采样81点，不拉伸/外推短曲线。
+原始JSON除id/reference_line外所有字段精确相同；模型编码只有guide改变，其他5张量逐项相等；各例20候选无重复、140唯一ID、原7份源SHA不变。出口输出点因重采样轻微改变，最大.178849m（阈值.20m），全部采样/有限值检查通过；3项单元测试通过。
+局部.45m包络不等于已证明真实车道内；原始观测不当物理真值，target membership仍待视觉审核。没有train/val划分，禁止把同原型版本拆到两侧；未模型推理或训练。已查看02contact及04位移图；下一步用户审核，再决定扩展/评测。
+
+## 2026-11-09：用户否定独立物理预览路口，转向七例原型扩展能力评估
+
+用户评价physical_road_preview/20261109_v4：04/05/06分流尚可，其余路口不合理；开口约10m太小、结合处直角、停止线不合理、斑马线尚可。此批路口没有获准，禁止将其当作已认可模板批量生成。此前获认可的是prototype_families/20261109_v2的观测受控变体，不是新物理路口。
+用户询问对真实场景理解及三种扩展的数据量：固定GT变化同目标Guide；Guide切其他目标车道时同步换GT；移动自车并同步观测/GT/Guide。
+核对七份scene完整曲线长度，GT/Guide(m)：右转专用80.70/80.95，路口左83.64/81.70，直83.63/83.83，增道右82.98/83.60，中82.63/81.78，左82.40/81.66，路口右94.14/94.66。
+因此无延伸时沿原GT前进且保持未来80m的余量分别.70/3.64/3.63/2.98/2.63/2.40/14.14m；Guide需另核站位对应，不能直接把其弧长与GT当同一坐标。
+每5m候选pose按GT覆盖仅1/1/1/1/1/1/3=9个，尚需Guide同步与可见片段覆盖校验。不具备直接每场景生成A/B/C/D四个大跨度pose的覆盖。
+固定目标可先每原型20–50种Guide，即140–350候选；随机变体不等于新道路数量。切目标需要人工确认其他lane的连接GT，不能从有噪观测或逐点nearestGuide自动当真值。改变pose只能重投影已有观测，不能假称生成未画区域的新感知。
+本轮仅评估与记录，无新训练/数据批量生成。
+
+## 2026-11-09：七类预览全部获认可，独立物理生成链小批完成
+
+用户明确01–07受控变体都没问题，授权继续建立物理World→固定目标GT→独立Guide/感知。
+新增scripts/build_physical_road_preview.py、README_PHYSICAL_ROAD_PREVIEW.md、tests/test_physical_road_preview.py。
+当前审核入口outputs/physical_road_preview/20261109_v4/gallery.html；七类×3输入=21。v1/v2为早期走廊输出，v3因box名称冲突未完成，保留勿作为当前审核结果。
+不读取手绘坐标，骨架/宽/车道数独立随机。入口2–3车道、宽3.3–3.8m；增道+1/2、35–50m过渡及随机比例物理无标线区。三个增道导航共用相同物理边界，目标在感知前固定；左最多调整一条已有车道，直最近，右最外自然新增。
+路口物理主道路与横向双车道union，主路沿/外侧标线在交汇处断开；横向道路路沿只保留并集外边缘。右转专用道仍独立连续走廊。每World仅标一条导航连接，不是完整交通路网或全部车道拓扑。
+独立Guide偏置±.8m/局部弯曲±.9m/相位±3m；两份不同观测固定World/GT/Guide；第三份固定感知改Guide。物理停止线/斑马线经刚体观测误差生成。开放线按概率漏检8%/低频变形65%/长片段缺口30%，未标定，不是点白噪声；按道路站位可见长度抽样，无额外ego XY FOV裁剪。
+GT中心线道路内、弧长81点、GT不进入编码、输入有限/无token截断、固定变量检查全部通过。本批BEV8–27token。单元测试三seed×七类可复现及固定变量、增道共享边界、junction路沿位于union外边界。查看02/06/07图片，保留原始七例及用户重复存档删除；未训练/改原数据或模型。
+后续先由用户审核v4，尤其路口横向道路形态与合成GT意图是否合理；需再扩展多pose、复杂拓扑及独立验证原型划分后才能正式训练，不能直接把21例当训练集。
+
+## 2026-11-09：用户确认七例GT，生成21份原型受控变体预览
+
+用户已删除重复存档194255，保留20261108_194543_685262；确认现有全部GT表达真实行驶意图。
+新增scripts/build_prototype_families.py及README_PROTOTYPE_FAMILIES.md；输出outputs/prototype_families/20261109_v2/gallery.html（v1保留）。
+七类×形态/Guide/感知三个独立干预=21输入，绿色非模型预测。形态整体低频warp并重采样GT；Guide仅平顺法向偏移；感知概率性平顺形变、端点缩短、漏检/缺口；不额外FOV裁剪。
+原始用户GT直接保留或共同形变，不采用此前被拒候选GT。所有原始存档保持不变，独立reference不作为输入。
+重要：当前仅完成观测原型受控变体，还没有建立独立物理World/完整路口拓扑。候选边界为各观测片段三次平顺拟合的待审假设，感知变体仍以原观测为基线；不能声称物理真值恢复或直接作为训练集。正式World生成仍待形态审核与拓扑参数化。
+21输入校验有限值/81点弧长/GT不进编码/无token截断/Guide或感知固定变量，另3项测试通过。主五栏图与每类三张双栏图；未模型推理/训练。
+
 ## 2026-11-08：局部参考支持边界组与单侧偏移
 
 用户要求已实现：GT参考模式both/left/right，左右select多选（Ctrl/Cmd），支持1左+多右等同边界片段组合。

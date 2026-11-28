@@ -30,6 +30,21 @@ A/B运行命令见README；训练后python scripts/review_urban_road_response_pi
 每类road_comparison.png（固定Guide，三道路上下含出口放大）、guide_comparison.png（固定道路）、contact_sheet.png九宫格及27例各preview.png/input.json/model_input.npz/reference.json；annotation含源SHA、参数及限制。绿色均为候选GT，非模型输出。
 6项相关测试通过；另核对27例JSON/NPZ/图片、页面全部资源、编码6键无GT、源input/scene哈希不变、固定变量逐字段及编码比较。用户下一步审核道路间隔/连接、GT意图、Guide目标语义；不因生成完成就批准训练或批量扩量。生成目录必须全新，旧输出保留。
 
+## 2026-11-17：城市成对监督数据与回放A/B入口完成，正式训练待同步资产
+
+用户同意推进城市道路成对监督。新增scripts/build_urban_road_pairs.py、train_urban_road_pairs.py、compare_urban_road_pairs.py及两份configs、README_URBAN_ROAD_PAIRS.md。
+outputs/urban_road_pairs/20261117_v1已生成1296条：train576/24族、val288/12族、test432/12族。6类路口左直右/城市增道左直右，每族approach10/entry两pose，3Guide、clean/温和fragmented。
+训练/验证道路横移±.8m，测试-1/0/+1m；全物理道路/GT/box共同施加行列式1的可逆出口横移，ego及固定Guide不动。固定道路Guide变体间GT/感知/nav逐字段不变。
+使用已有完整四臂World和城市增道生成器，无手绘坐标；出口Guide身份筛选，57候选seed因几何合法性/32-token容量拒绝并记录。48族全部GT在道路内、编码有限且无token截断。族整体拆分。
+另保存同BEV/GT、仅Guide随道路共同变换的train_guide_follows_road作匹配对照；同模型/原XY Loss、seed、旧新采样序列与30轮×80步预算，12旧/4新；best只按新val改善且旧val≤基线1.05选择。测试不选权重。
+评价含族内道路响应回归、固定道路多Guide输出差、物理道路中心线违规、固定出口带/横向误差、旧val分组及空BEV。事前门槛见配置，仍不代表车身或任意城市泛化。
+数据基线检查：GT响应1/Guide响应0，全部横截面可测；Guide train/val/test ADE .57386/.59631/.52648，GT违规0。
+本机实际best.pt是旧epoch56/SHA82d39a.../val.38098，非协议epoch90/SHAab1965...；且缺outputs/road_mixed_v2/audit/{train,val}.jsonl。check-only明确拒绝这三项，未启动正式训练。
+独立smoke目录outputs/urban_road_pairs_training_smoke/20261117_v1仅两组各1步CPU集成验证；使用隔离的小池与smoke初始化，不作模型结果或城市实验结论。保存、评估、比较CLI通过。
+24项相关测试通过（新数据7+回放/原模型Loss/受控实验），原模型/编码/Loss文件不改。清晰/fragmented预览已检查，用户原人工集保持。
+research_artifacts/urban_road_pairs_20261117含manifest/config/准备检查/拒绝记录及36预览，完整outputs约391MB；可用脚本重建并核对SHA。README_MIGRATION.md已标明旧快照不含最新资产。
+下一步：审核小批预览，在有epoch90及road_mixed_v2的电脑check-only后运行paired和guide_follows_road两组（seed42，再43），用compare脚本对照。当前所有新代码/材料尚未提交Git。
+
 ## 2026-11-17：固定Guide/导航的道路几何受控训练完成，四组均通过
 
 用户明确授权执行诊断训练并提交代码。新协议README_ROAD_CONDITIONING_EXPERIMENT.md；脚本scripts/run_road_conditioning_experiment.py；配置configs/road_conditioning_experiment_v1.json。

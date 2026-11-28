@@ -1,8 +1,12 @@
 # 在另一台电脑继续研究
 
+2026-11-17 更新：当前任务是城市道路/Guide成对监督及旧数据回放对照，入口见
+[README_URBAN_ROAD_PAIRS.md](README_URBAN_ROAD_PAIRS.md)。先运行 `python scripts/train_urban_road_pairs.py --check-only`。
+以下旧快照恢复流程主要对应2026-10-25的Oracle基线，不包含后来的epoch90混合权重和road_mixed_v2数据。
+同名 `best.pt` 可能是不同训练版本，应核对新实验配置中的SHA256，不仅检查文件是否存在。
+
 当前研究状态以 [RESEARCH_HANDOFF.md](RESEARCH_HANDOFF.md) 为准。
-重点是 Oracle 全量模型：训练 ADE 0.1051 m、验证 ADE 0.1192 m；下一步先分析
-32 点几何表达及纵向/横向误差，再决定是否改模型或 Loss。
+历史 Oracle 全量模型：训练 ADE 0.1051 m、验证 ADE 0.1192 m；保留作精度基线。
 
 快照已在独立空目录实际恢复并复核：630 条 Oracle 验证样本的 CPU ADE 为
 0.119244 m。详细校验记录见 [MIGRATION_VERIFICATION.json](MIGRATION_VERIFICATION.json)。

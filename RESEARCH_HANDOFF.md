@@ -1,5 +1,15 @@
 # PathGenModel 研究交接
 
+## 2026-11-28：跨电脑续研打包，合并远端并保留精确数据与关键权重
+
+用户要求提交推送并做好交接，授权自行判断权重是否上传。已保存本机城市预览/A/B诊断代码，并合并origin/main的c173a50独立物理城市成对方案；两项实验严格区分，远端方案正式训练仍未运行，不能将其准备报告当训练结果。
+新迁移入口README_MIGRATION.md；根README/AGENTS同步当前任务为“先验证单一城市原型固定Guide三道路可拟合性”，历史Oracle0.1192只保留参考。尚无新的该诊断训练配置，未启动训练。
+新快照research_artifacts/continuation_20261128/manifest.json，54个≤8MiB分卷，压缩426.34MiB，原始约1260MiB、301文件；脚本package_research_bundle.py/restore_research_bundle.py使用标准库，逐part/archive/file校验，全部验证后才安装，相同目标跳过、不同目标报错绝不覆盖，不改JSONL/checkpoint/config字节。
+包含core（268文件：正确混合epoch90基线、半LR候选、实际A/B诊断权重/预测/日志/指标、27例审核/配对数据、新左转诊断、必要人工原位/辅助val）、replay_data（旧train/val/test精确3划分885MiB）、geometry_control（30文件，简化两边界实验及4权重）。用户源scene_editor已由Git跟踪。
+13份pt均按原始checkpoint保留：正式初始化baseline SHA ab1965af887610c8bba23afa631813682d83f14476db1f8d139b5eee0190e23e；halfLR epoch1/best2为候选；A/B best是epoch0，last/epoch1仅作失败诊断，不替代原模型；4个geometry_control best只适用简化任务。省略旧mixed last、halfLR last/epoch9、A/B同轮epoch009冗余权重，保留其固定轮预测。旧Oracle快照另存未重复打包；远端独立方案完整391MB新数据本机没有，需要按其文档重建，不能当本包已有。
+实际环境Python3.10.19、torch2.9.1+cu128、numpy2.2.6、shapely2.1.2、matplotlib3.10.9、pytest9.0.3；requirements_research_20261128.txt对齐当前库，TensorBoard为额外可选依赖（源环境未装）。旧requirements仍保留历史兼容。
+46项相关测试通过（迁移完整性/损坏/冲突不覆盖/路径与symlink拒绝、城市两条方案、模型/Loss等）。最终独立冷克隆恢复核验见MIGRATION_VERIFICATION_20261128.json；旧MIGRATION_VERIFICATION.json仅证明2026-10-25旧Oracle恢复。
+
 ## 2026-11-25：用户完成城市A/B，两组退化；B训练样本的道路响应也未学好
 
 用户在GPU自行运行training_urban_road_response_v1_A/B及原review。此次只读已有配置、history、预测、指标，未训练/重推理。

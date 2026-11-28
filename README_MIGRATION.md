@@ -1,87 +1,135 @@
 # 在另一台电脑继续研究
 
-2026-11-17 更新：当前任务是城市道路/Guide成对监督及旧数据回放对照，入口见
-[README_URBAN_ROAD_PAIRS.md](README_URBAN_ROAD_PAIRS.md)。先运行 `python scripts/train_urban_road_pairs.py --check-only`。
-以下旧快照恢复流程主要对应2026-10-25的Oracle基线，不包含后来的epoch90混合权重和road_mixed_v2数据。
-同名 `best.pt` 可能是不同训练版本，应核对新实验配置中的SHA256，不仅检查文件是否存在。
+2026-11-28更新。最新结论与实验时间线见 [RESEARCH_HANDOFF.md](RESEARCH_HANDOFF.md)。
+本次已同步正确的混合epoch90权重、精确旧数据、已认可的城市预览及实际A/B结果，不再只迁移历史Oracle。
 
-当前研究状态以 [RESEARCH_HANDOFF.md](RESEARCH_HANDOFF.md) 为准。
-历史 Oracle 全量模型：训练 ADE 0.1051 m、验证 ADE 0.1192 m；保留作精度基线。
+## 新电脑直接执行
 
-快照已在独立空目录实际恢复并复核：630 条 Oracle 验证样本的 CPU ADE 为
-0.119244 m。详细校验记录见 [MIGRATION_VERIFICATION.json](MIGRATION_VERIFICATION.json)。
-
-## 1. 克隆与恢复
+建议使用全新克隆，预留至少6GB磁盘用于代码、分卷、恢复暂存和数据。
 
 ```bash
 git clone https://github.com/YGY10/PathGenModel.git
 cd PathGenModel
-python scripts/restore_research.py
+python scripts/restore_research_bundle.py
 ```
 
-恢复脚本仅需 Python 3.10+ 标准库，校验分卷、归档和逐文件 SHA-256。
-使用一个新克隆运行；存在目标输出时会停止，避免覆盖研究结果。
-恢复通常需要数 GB 可用空间。请勿只下载代码而遗漏 `research_artifacts/`。
-
-## 2. 环境
+恢复仅需要Python3.10+标准库，无需先安装PyTorch。迁移包位于
+`research_artifacts/continuation_20261128/`，约426MiB、54个≤8MiB分卷，不依赖Git LFS或外部下载链接。
+恢复前核验全部分卷、归档及逐文件SHA256；所有内容通过后才安装。
+已存在且内容相同的文件会跳过；不同内容会报错，保留原文件。尤其不要悄悄用另一台电脑的同名epoch56覆盖epoch90。
+数据JSONL、checkpoint、配置与原始指纹保持字节一致，不批量替换里面的历史绝对路径。
+历史绝对路径是溯源记录；当前命令的相对路径都从仓库根目录解析。
 
 ```bash
-conda create -n toybev python=3.10
-conda activate toybev
-pip install -r requirements.txt
-python -m pytest -q tests/test_model.py tests/test_losses.py tests/test_pose_progression.py
+conda create -n torch310 python=3.10
+conda activate torch310
+pip install -r requirements_research_20261128.txt
+python -c "import torch; print(torch.__version__); print('CUDA:', torch.cuda.is_available())"
 ```
 
-`torch` 请按新电脑 GPU/驱动选择适合的官方安装包；CPU 也能评估。
-requirements 对 torch 保留兼容范围，原机器精确版本记录在快照 manifest 中：
-torch 2.13.0+cu132、numpy 1.26.4、shapely 2.0.7、matplotlib 3.10.9。
-更换设备、PyTorch 或 CUDA 后，浮点结果可能有细微差异。
+torch安装包应与新机器GPU/驱动匹配，CPU可以做恢复与小量推理核验；CUDA不可用时训练入口会明确报错。
+本轮核验环境为Python3.10.19、torch2.9.1+cu128、numpy2.2.6、shapely2.1.2、matplotlib3.10.9、pytest9.0.3。
+新依赖文件匹配这些数值库版本；TensorBoard是额外可选日志依赖，原机本轮未安装。旧requirements.txt仍保留供历史任务参考。
+精确版本还记录在新bundle的manifest，不要把旧Oracle快照里的torch版本当成本轮环境。
+独立冷克隆恢复、文件核验与CPU推理复核记录见[MIGRATION_VERIFICATION_20261128.json](MIGRATION_VERIFICATION_20261128.json)。
 
-## 3. 直接复核 Oracle
+可选的恢复后完整指纹核验：
 
 ```bash
-python evaluate.py \
-  --checkpoint outputs/training_oracle_v1/full/best.pt \
-  --device cpu --no-empty-bev \
-  --output-dir outputs/training_oracle_v1/full/eval_val_new_machine
+python scripts/restore_research_bundle.py --verify-installed
+python -m pytest -q tests/test_research_bundle.py tests/test_urban_road_response_preview.py tests/test_urban_road_response_pilot.py tests/test_model.py tests/test_losses.py
 ```
 
-期望验证 ADE 约 0.1192 m、FDE 约 0.1415 m。旧评估保留在 eval_val/，不要覆盖。
-配置路径相对项目根目录，运行命令前应进入该目录。
-部分历史 JSON 报告写有旧绝对路径，恢复时会将报告路径迁到新根目录；
-数据 JSONL、checkpoint、World/routes 和训练缓存 manifest 不会被重写；
-固定验证补充缓存 manifest 的 source_path 会更新到新目录，其文件指纹因此会变化。
+## 接下来要研究什么
 
-## 上传内容与省略内容
+当前不是继续追一个新的全验证ADE数字，而是先回答：**复杂城市输入下，同一原型三种道路，训练样本的出口响应能否学到接近1？**
 
-上传：
-- 全部 Python 源码、测试、配置、文档、研究交接与依赖说明。
-- 当前 Oracle 数据的精确 train/val/test 和小拟合划分、World/routes、导出报告。
-- Oracle fit/full 的 checkpoint、训练历史、评估预测、图片和 TensorBoard 记录。
-- inside13 真实感知数据的精确划分、当前 control/mixed 输出与固定扩展验证缓存。
-- 小型历史研究报告和图片，保留在原有 outputs 路径下。
+已经确认：
 
-省略：
-- 可从精确划分重建的重复 samples.jsonl；恢复时会重建其集合，顺序为 train/val/test。
-- 多份旧版数据集、旧 checkpoint、Python/IDE 缓存。
-- 两份大型随机训练补充缓存；需要继续 mixed 训练时重新生成：
+| 实验 | 实际结论 |
+|---|---|
+| 固定Guide、两条干净边界 | 同结构/XY Loss可以学会道路响应；独立参数测试ADE0.044–0.103m，响应约1 |
+| 手绘城市A/B，14旧+2新回放 | 两组都退化，best均为epoch0；B训练原型的道路响应也未改善 |
+| B训练左转/增道 | 第9轮响应仅0.041/0.140，即使训练ADE降低也不能说学会道路跟随 |
+| 右转07开发验证 | ADE0.411→A0.528/B0.542，响应0.632→A0.523/B0.532 |
+
+优先在**固定Guide、单一城市原型、三种道路**上做拟合能力诊断，暂时隔离旧回放/跨原型泛化因素。
+该诊断尚未创建新的训练配置，更没有启动；不要误把旧A/B命令当作下一轮方案。
+若可以拟合，再研究旧数据保持和跨原型迁移；若不行，再比较完整BEV与明确标注为诊断特权输入的目标两侧边界。
+不能直接认定“只是数据量不足”或“网络结构一定不行”。用户通常自行运行完整训练，未明确授权时不要启动长任务。
+
+07已多次用于开发，不能当新独立泛化证据。27例审核只认可02左转、07右转、04增道这三类的本批变化；
+不代表之前被否定的小开口、直角路口生成器获批，也不代表其他新物理World自动获批。
+
+## 权重如何使用
+
+| 恢复路径 | 用途 |
+|---|---|
+| `outputs/training_road_mixed_guide_aug_v1/best.pt` | 正式比较基线和新诊断初始化，epoch90；旧验证ADE约0.23876m |
+| `outputs/training_handdrawn_replay_half_lr_v1/epoch_001.pt` | 历史候选：较保留旧能力，07出口横偏有改善；不是广泛泛化证明 |
+| 同目录 `best.pt` | 历史第2轮候选：07 ADE0.2903m，旧整体约+4.8% |
+| `outputs/training_urban_road_response_v1_A` 和 `_B` 各自的 `best.pt` | 都是epoch0原模型；没有产生新的更优权重 |
+| 上述A/B各自 `last.pt`、`epoch_001.pt` | 失败微调诊断，不能替代正式基线 |
+| `outputs/road_conditioning/20261117_v2/*/best.pt` | 四个简化任务权重，只用来证明特定任务下的容量 |
+
+基线SHA256必须为：
+
+```text
+ab1965af887610c8bba23afa631813682d83f14476db1f8d139b5eee0190e23e
+```
+
+其余权重及数据的原始SHA都在新manifest中。权重保持原始checkpoint，不只导出state_dict；
+省略了较无用的旧last及与last同轮的epoch009权重副本，保留各轮指标/预测用于复核。
+跨电脑的严格resume可能因绝对路径参与旧split指纹而拒绝；不要放宽校验伪装无缝续训。
+当前下一步应从明确的baseline创建新目录开展诊断。
+
+## 文件在哪，如何复核
+
+- 已认可的27例：`outputs/urban_road_response_preview/20261125_v1/gallery.html`。
+- 城市A/B精确数据：`outputs/urban_road_response_pilot/20261125_v1/{A_train,B_train,val}.jsonl`。
+  A/B各120条训练记录，共用60条val；A真实不同输入40个、B120个，A重复以匹配Guide曝光。
+- 实际A/B训练输出：`outputs/training_urban_road_response_v1_A` 和 `_B`。
+- 已补训练集响应的结论：`outputs/urban_road_response_pilot/20261125_v1/training_review_with_train/summary.json`。
+- 核心图片：同目录 `training_response.png`，可看到训练原型与验证原型的出口响应。
+- 简化容量实验：`outputs/road_conditioning/20261117_v2/summary.json`。
+- 精确旧回放池及验证/测试：`outputs/road_mixed_v2/audit/`，train51462条、val6291条。
+- 用户原始手绘归档：`outputs/scene_editor/`，已直接由Git跟踪，不依赖新归档恢复。
+
+不跑模型，直接从恢复后的预测重新生成A/B分析（必须使用全新输出目录）：
 
 ```bash
-python -m Scenario.build_fov_supplements \
-  --input outputs/v4_world300_inside13/audit/train.jsonl \
-  --worlds-dir outputs/v4_world300_inside13/worlds \
-  --output-dir outputs/context_train300_inside13 --workers 4
+python scripts/review_urban_road_response_pilot.py \
+  --output-dir outputs/urban_road_response_pilot/20261125_v1/review_new_machine
 ```
 
-旧 Mixed checkpoint 的严格续训会验证原缓存指纹；重建后若指纹不同，不能把它当作完全相同状态的无缝续训。
-做新对照时从头训练更容易控制条件。Oracle 无扩展训练缓存依赖，可直接开展当前研究。
+该脚本核对训练/验证文件SHA与保存的data_manifest一致；输出训练/验证各自的响应，不能只看验证ADE。
+恢复后可重新推理用户的新左转案例：
 
-GitHub 中保存的是普通二进制分卷，不需要 Git LFS。每卷不超过 8 MiB，
-`research_artifacts/manifest.json` 精确列出全部归档文件、原路径、大小和哈希。
-数据与 checkpoint 的原始文件仍保留在原电脑，打包不会删除它们。
+```bash
+python infer.py \
+  --checkpoint outputs/training_road_mixed_guide_aug_v1/best.pt \
+  --input outputs/scene_editor/20261116_164847_773889/input.json \
+  --device cpu
+```
 
-## 给新会话的启动消息
+该左转案例用户允许两个出口带，重点是避沿与平顺；没有唯一GT，不得根据Guide更近某带就称另一带错误。
 
-> 请先阅读 RESEARCH_HANDOFF.md、README_MIGRATION.md 和 README_ORACLE.md，
-> 核实恢复后的 Oracle 数据及 full/best.pt。继续研究如何将验证 ADE 从约
-> 0.1192 m 降到 0.05 m；先检查 32 点编码几何损失及纵横向误差，暂不启动长训练。
+## 两个容易混淆的备选/历史分支
+
+另一台电脑提交的 [README_URBAN_ROAD_PAIRS.md](README_URBAN_ROAD_PAIRS.md) 是独立物理生成器的1296条方案，
+与已运行的手绘A/B不是同一实验。其源码、配置、小型预览/准备报告已合并保留，正式训练尚未运行。
+本包补齐了它当时缺少的epoch90基线与旧train/val，但不含那批完整391MB新生成数据；如改走该方向，
+先运行文档中的生成命令并核对小型manifest，再 `python scripts/train_urban_road_pairs.py --check-only`。
+当前研究优先级仍是城市单原型可拟合性诊断，不自动启动此备选长训练。
+
+2026-10-25的Oracle/inside13旧快照继续保留在 `research_artifacts/manifest.json`，
+历史ADE约0.1192m，验证记录在 `MIGRATION_VERIFICATION.json`。当前任务不需要先恢复它。
+如需回看，建议另一个全新克隆运行 `python scripts/restore_research.py`；该脚本主要面向旧快照，
+不是本次更新的恢复入口。
+
+## 新会话可直接粘贴
+
+> 请先读README_MIGRATION.md和RESEARCH_HANDOFF.md，核实2026-11-28迁移包已恢复，
+> epoch90基线SHA为ab1965af...0190e23e。当前城市A/B实验失败，B训练左转/增道道路响应也只有0.041/0.140，
+> best均epoch0。下一步先设计固定Guide、同一城市原型三种道路的拟合能力诊断，确认训练关系可学后再讨论泛化。
+> 简化两边界容量实验成功不代表复杂城市输入已解决；07不是独立新测试。保留已有输出，暂不启动长训练。

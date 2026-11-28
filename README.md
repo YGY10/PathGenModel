@@ -3,11 +3,14 @@
 ## Continue research on another computer
 
 Start with [README_MIGRATION.md](README_MIGRATION.md) and
-[RESEARCH_HANDOFF.md](RESEARCH_HANDOFF.md). This repository includes checksum-verified
-research snapshot parts under `research_artifacts/`; run
-`python scripts/restore_research.py` after cloning to restore the current datasets,
-Oracle checkpoints, evaluations and recent control/mixed experiments.
-Large duplicate historical datasets and reproducible training caches are omitted.
+[RESEARCH_HANDOFF.md](RESEARCH_HANDOFF.md). After cloning, restore the latest
+2026-11-28 continuation bundle with `python scripts/restore_research_bundle.py`.
+It includes the exact epoch90 mixed baseline, old replay splits, approved urban
+previews, A/B pilot outputs and geometry-control evidence. All parts and restored
+files are checksum verified; existing different results are never overwritten.
+The older `restore_research.py` restores the separate 2026-10-25 Oracle snapshot.
+The current next step is a single-urban-prototype fitting diagnostic; the latest
+A/B fine-tunes did not improve road response and do not replace the baseline.
 
 ## V4 ego poses
 

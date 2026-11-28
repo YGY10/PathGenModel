@@ -1,0 +1,9 @@
+# Active continuation environment; exact source versions also in the bundle manifest.
+# Choose the appropriate official torch wheel build for the destination GPU/driver.
+numpy==2.2.6
+matplotlib==3.10.9
+shapely==2.1.2
+torch==2.9.1
+pytest==9.0.3
+# Optional experiment logging; source environment did not have TensorBoard installed.
+tensorboard==2.21.0

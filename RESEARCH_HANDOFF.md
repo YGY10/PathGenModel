@@ -1,5 +1,35 @@
 # PathGenModel 研究交接
 
+## 2026-11-25：用户完成城市A/B，两组退化；B训练样本的道路响应也未学好
+
+用户在GPU自行运行training_urban_road_response_v1_A/B及原review。此次只读已有配置、history、预测、指标，未训练/重推理。
+增强scripts/review_urban_road_response_pilot.py：新增各phase训练集及按原型的配对道路响应，核验train/val文件SHA与训练data_manifest一致，补充training_response.png。新增测试区分train/val数组与数据变更拒绝；当前相关6项通过。
+新结果outputs/urban_road_response_pilot/20261125_v1/training_review_with_train，旧training_review保留。含summary/diagnosis/residual_decomposition JSON、原best/last/epoch1对比及training_response.png。
+共同右转val60/20对全覆盖：原ADE.411360、响应.631556；A last ADE.528338(+28.44%)、响应.522673；B last .541912(+31.74%)、响应.532059。B比A无明显优势（单seed不能判断显著性），原权重本例已有部分道路响应，不能说完全不看BEV。
+关键新增B训练响应：02左转ADE1.799132→.547618，但出口响应.061216→.041126；04增道ADE1.361716→.504219，响应.202010→.140263。即使训练样本也只弱跟随道路出口，不是仅“学会后未迁移到右转”。B总体train ADE1.580424→.525919；A固定路train1.556240→.247715，二者任务难度不同不能只比train损失。
+B残差按同Guide三道路分解：左转共有形状RMSE1.8037→.3006，而道路条件残差RMSE.5697→.5779；增道共有1.4287→.2773，条件.4942→.5230。仅描述该训练配方下的拟合，不证明所有输出等于平均模板。
+旧总体A/B .2439308/.2437262（相对原.2387576约+2.17%/+2.08%）；旧增道.0828001/.0823902（原.0766944，相对+7.96%/+7.43%），旧路口.6191351/.6194085（原.6161334）。18轮old guard全过，best均epoch0原因是primary val始终比初始更差，不是guard或训练加载失效。候选权重不应替换原模型。观测curb中心线相交为0，非物理道路/车身安全证明。
+当前不能把主瓶颈单独归为数据量或网络结构。只有2个训练原型、270次更新/540次新数据抽取、LR1e-5/5e-6加7:1旧回放，与简化两curb容量实验训练量/LR不同。应先做固定Guide、同一城市原型三道路的拟合诊断；能拟合后才测跨原型/旧数据保持。若全BEV难拟合，再用明确标记的目标两边界Oracle输入对照定位关联问题。未准备或启动新训练配置。
+
+## 2026-11-25：用户认可27例，180例配对小批及A/B回放配置已准备，未训练
+
+用户反馈“我觉得合理”，认可urban_road_response_preview/20261125_v1的27例。仅扩已审核的02左转、07右转、04增道右目标，不自动把其他四类或新物理World当已通过。
+新增scripts/prepare_urban_road_response_pilot.py、scripts/review_urban_road_response_pilot.py、tests/test_urban_road_response_pilot.py，扩展README_HANDDRAWN_REPLAY.md的复现/训练/评测命令。
+数据outputs/urban_road_response_pilot/20261125_v1：B_train120（02/04各3道路×20Guide），共用val60（07完整原型）。A_train120按B相同索引/Guide，全部使用原道路，每个输入重复3次，实际unique A40/B120/val60。20Guide含原始和4种旧审核形变，幅度≤.3m；只有3来源，不能叫180条独立道路。无新pose/噪声/拓扑，全部GT有效且不延伸；变形局部尺度约±2.3%，观测假设非物理真值。
+configs/train_urban_road_response_v1_A.json、_B.json仅train_path/output_dir不同。原mixed_guide_aug初始化、seed42、14旧+2新、9轮30步，LR1e-5前6/5e-6后3、原模型和XY Loss、旧整体5%guard。旧val含分组指标，单seed小批不能作稳定泛化证明。输出training_urban_road_response_v1_A/B尚未创建。
+A/B运行命令见README；训练后python scripts/review_urban_road_response_pilot.py --output-dir outputs/urban_road_response_pilot/20261125_v1/training_review，读取已有baseline/best/last/epoch1/9预测不跑模型。共同val道路响应按原GT65m的同一世界横截面计算，±道路成对增益、GT横偏、出口覆盖/有效对数、固定道路跨Guide出口范围及观测curb中心线相交；物理道路面未知，不宣称碰撞/越界率。生成best/last/epoch1两组固定Guide道路对照图。
+16项相关测试通过；实际数据编码/同GT全有效、9轮样本Guide曝光对应、源/旧权重World无交集读入检查已做。没有模型forward/backward/optimizer或训练。07已长期用作开发验证，不能充当独立未见布局测试；后续还需新原型确认。
+
+## 2026-11-25：27例城市道路/Guide配对预览已生成，等待用户审核
+
+用户同意小批预览并询问审核入口；上一轮仅有方案，本轮实际生成，未训练/推理。
+新脚本scripts/build_urban_road_response_preview.py、测试tests/test_urban_road_response_preview.py。
+审核入口outputs/urban_road_response_preview/20261125_v1/gallery.html；01_left（源02路口左转）、02_right（源07路口右转）、03_addition（源04增道右侧目标），每类3道路×3Guide共27例。
+道路按原GT出口左法向-1/0/+1m，采用固定全局平顺形变场，GT与开放BEV线共用；原入口约8m不动，逐渐过渡至原GT约55m。GT完整scene曲线变形后按弧长采样，源覆盖足80m，无延伸。Guide三列为原曲线局部法向-.3/0/+.3m（plateau，源60m后几何不变），同列跨道路完全相同；同一行BEV/GT/nav完全相同。R2G2逐字段保留原场景，仅id改变。
+沿用用户认可的可见片段、缺口、ID与语义，不重建/捏造未见路网，不采用此前被否定的小开口物理路口生成器。矩形框按局部刚体平移旋转，尺寸不剪切；全局形变局部尺度变化受10%界限约束，不等于车道宽精确不变。此批是观测与意图GT协调变化的待审假设，非从观测恢复的物理真值，无完整道路面、车身碰撞/车道身份保证。
+每类road_comparison.png（固定Guide，三道路上下含出口放大）、guide_comparison.png（固定道路）、contact_sheet.png九宫格及27例各preview.png/input.json/model_input.npz/reference.json；annotation含源SHA、参数及限制。绿色均为候选GT，非模型输出。
+6项相关测试通过；另核对27例JSON/NPZ/图片、页面全部资源、编码6键无GT、源input/scene哈希不变、固定变量逐字段及编码比较。用户下一步审核道路间隔/连接、GT意图、Guide目标语义；不因生成完成就批准训练或批量扩量。生成目录必须全新，旧输出保留。
+
 ## 2026-11-17：固定Guide/导航的道路几何受控训练完成，四组均通过
 
 用户明确授权执行诊断训练并提交代码。新协议README_ROAD_CONDITIONING_EXPERIMENT.md；脚本scripts/run_road_conditioning_experiment.py；配置configs/road_conditioning_experiment_v1.json。

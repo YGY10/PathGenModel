@@ -1,0 +1,131 @@
+{
+  "verification_date": "2026-11-28",
+  "verified_commit": "5c125900f84fea10d3156268f76e4a5e83f03a86",
+  "mode": "Fresh shared local Git clone; all working files checked out from committed Git objects; restored solely from cloned snapshot parts.",
+  "environment_scope": "Fresh repository checkout with existing torch310 dependencies; not a new conda installation or different GPU.",
+  "manifest_sha256": "1fef8ed27a54d044bdbbcb0d0959233f59e07035ba574e9ced8bc89c539273a8",
+  "archive_groups": [
+    "core",
+    "replay_data",
+    "geometry_control"
+  ],
+  "parts_verified": 54,
+  "files_restored_and_sha256_verified": 301,
+  "restored_bytes": 1321441349,
+  "checkpoints": {
+    "outputs/training_handdrawn_replay_half_lr_v1/best.pt": {
+      "epoch": 2,
+      "sha256": "4ecf7333e1b33301272f626102db4d94fed6376c3a0abc85cb1924b0e0797a3d",
+      "strict_model_load": true,
+      "state_sha256": "f09bdeef72fd887b9a95f187c34a868d3c23472ff0f8dc5198fb247ec047412d"
+    },
+    "outputs/training_handdrawn_replay_half_lr_v1/epoch_001.pt": {
+      "epoch": 1,
+      "sha256": "8aa6f95f0ea127e7c4b672387614089db7875969e4446a698e27c614081938c1",
+      "strict_model_load": true,
+      "state_sha256": "a5052e16501192c5ec21ea0bd7127f22652929ac4771cd03330dec90bd3b2c41"
+    },
+    "outputs/training_road_mixed_guide_aug_v1/best.pt": {
+      "epoch": 90,
+      "sha256": "ab1965af887610c8bba23afa631813682d83f14476db1f8d139b5eee0190e23e",
+      "strict_model_load": true,
+      "state_sha256": "349cddbcd2878f0dc57bfbce174286fd4402f454662b249537fe3efe513e21cd"
+    },
+    "outputs/training_urban_road_response_v1_A/best.pt": {
+      "epoch": 0,
+      "sha256": "d44ef1a31b78287188f30d8a6ddfabbd4fb14eba358c45454169e2e6621c236f",
+      "strict_model_load": true,
+      "state_sha256": "349cddbcd2878f0dc57bfbce174286fd4402f454662b249537fe3efe513e21cd"
+    },
+    "outputs/training_urban_road_response_v1_A/epoch_001.pt": {
+      "epoch": 1,
+      "sha256": "d4bc57f44762e3750a26690bba1bf2a548340a8c466d63ce2034bae27afa7da6",
+      "strict_model_load": true,
+      "state_sha256": "b9929876d1e0b332c2a3fea47810f902179906f8b26706bea322dbfaf24188ec"
+    },
+    "outputs/training_urban_road_response_v1_A/last.pt": {
+      "epoch": 9,
+      "sha256": "d26fe772d1d01b170623dbb319ca038987f5089364b31b246896615d810112a7",
+      "strict_model_load": true,
+      "state_sha256": "9801d455d191e6cae65842fbccd4ed388f5b8570f70862d15492492e708d1f81"
+    },
+    "outputs/training_urban_road_response_v1_B/best.pt": {
+      "epoch": 0,
+      "sha256": "6347782fc4ee1bff92c77812c8016aff704b5bb780f67b2b21cbb944fa6d3cb0",
+      "strict_model_load": true,
+      "state_sha256": "349cddbcd2878f0dc57bfbce174286fd4402f454662b249537fe3efe513e21cd"
+    },
+    "outputs/training_urban_road_response_v1_B/epoch_001.pt": {
+      "epoch": 1,
+      "sha256": "395eb9b49e43ea9db161a5ee8e0ae1d742a397c6998c86bbbfcc6645f01d5280",
+      "strict_model_load": true,
+      "state_sha256": "59ab8c49617a2a99bf58a537c87cb6231ca7ee5d93964b51a5a6e41a8a83b8f1"
+    },
+    "outputs/training_urban_road_response_v1_B/last.pt": {
+      "epoch": 9,
+      "sha256": "564621c01d6f6738eda75643089d7b413decc200fe0c66131b30e8e13a66dd03",
+      "strict_model_load": true,
+      "state_sha256": "04c7b63c6de6be3cade0f0e9e8dd18615889f8b6833f0fbe6f66ef8bb4ce1fae"
+    },
+    "outputs/road_conditioning/20261117_v2/pretrained_seed42/best.pt": {
+      "epoch": 106,
+      "sha256": "6776507ce1f54af7513f027fdb833fe61b2cf788517ca36fc6f1dee6d7eccc10",
+      "strict_model_load": true,
+      "state_sha256": "a1633e0b59a3228232dc6b3e389421a85ffa51068fb443aa19b771076515aefc"
+    },
+    "outputs/road_conditioning/20261117_v2/pretrained_seed43/best.pt": {
+      "epoch": 103,
+      "sha256": "ed7fcb88f727000b276a8980a1a0fa6068f080a2c9f61d9bbe790a0b8e9c6ed6",
+      "strict_model_load": true,
+      "state_sha256": "1bbe3f563975b19eb7a9063e7598da4bad14f29faf082f9d8db52c8224150e88"
+    },
+    "outputs/road_conditioning/20261117_v2/scratch_seed42/best.pt": {
+      "epoch": 103,
+      "sha256": "588e9d93d52996463e3f0852fa949d5af43d2df7d1f7f5ed250ea8d60709fb3f",
+      "strict_model_load": true,
+      "state_sha256": "cc0ddb65a77d0f0a73da85dbf1988ac13b3728bbaca8fa8a7136867656978de9"
+    },
+    "outputs/road_conditioning/20261117_v2/scratch_seed43/best.pt": {
+      "epoch": 48,
+      "sha256": "c8ee33c652c404104ac3386b4648bf3ebdc68df4301f59d8e71e119844627a1d",
+      "strict_model_load": true,
+      "state_sha256": "c39062bdd4a0faeda807eb6da97c1421a04827feda19561e9bd9d316a20b0d83"
+    }
+  },
+  "old_split_hashes_match_original_checkpoint": true,
+  "baseline_cpu_vs_saved_gpu_max_coordinate_errors_m": [
+    9.918212890625e-05,
+    0.000156402587890625,
+    7.62939453125e-05
+  ],
+  "baseline_cpu_tolerance_m": 0.002,
+  "geometry_control_cpu_id_metrics": {
+    "samples": 112,
+    "ade_m": 0.043617773847422506,
+    "fde_m": 0.04568237164471441,
+    "lateral_mae_indexed_m": 0.040829515061573396,
+    "response_gain": 1.0118269663570185,
+    "exit_cross_section_coverage": 1.0,
+    "exit_lateral_mae_m": 0.040549765864852816,
+    "response_sign_accuracy": 1.0,
+    "monotonic_pair_fraction": 1.0,
+    "centerline_outside_case_fraction": 0.0,
+    "mean_outside_length_m": 0.0
+  },
+  "paired_review_exactly_reproduced": true,
+  "training_executed": false,
+  "runtime": {
+    "python": "3.10.19",
+    "torch": "2.9.1+cu128",
+    "numpy": "2.2.6"
+  },
+  "cold_clone_tests": {
+    "passed": 46,
+    "command": "python -m pytest -q tests/test_research_bundle.py tests/test_urban_road_response_preview.py tests/test_urban_road_response_pilot.py tests/test_urban_road_pairs.py tests/test_road_conditioning_experiment.py tests/test_replay.py tests/test_model.py tests/test_losses.py"
+  },
+  "restore_result": {
+    "verified": 301,
+    "installed": 301,
+    "skipped_identical": 0
+  }
+}

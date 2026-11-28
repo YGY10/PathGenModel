@@ -8,7 +8,7 @@
 包含core（268文件：正确混合epoch90基线、半LR候选、实际A/B诊断权重/预测/日志/指标、27例审核/配对数据、新左转诊断、必要人工原位/辅助val）、replay_data（旧train/val/test精确3划分885MiB）、geometry_control（30文件，简化两边界实验及4权重）。用户源scene_editor已由Git跟踪。
 13份pt均按原始checkpoint保留：正式初始化baseline SHA ab1965af887610c8bba23afa631813682d83f14476db1f8d139b5eee0190e23e；halfLR epoch1/best2为候选；A/B best是epoch0，last/epoch1仅作失败诊断，不替代原模型；4个geometry_control best只适用简化任务。省略旧mixed last、halfLR last/epoch9、A/B同轮epoch009冗余权重，保留其固定轮预测。旧Oracle快照另存未重复打包；远端独立方案完整391MB新数据本机没有，需要按其文档重建，不能当本包已有。
 实际环境Python3.10.19、torch2.9.1+cu128、numpy2.2.6、shapely2.1.2、matplotlib3.10.9、pytest9.0.3；requirements_research_20261128.txt对齐当前库，TensorBoard为额外可选依赖（源环境未装）。旧requirements仍保留历史兼容。
-46项相关测试通过（迁移完整性/损坏/冲突不覆盖/路径与symlink拒绝、城市两条方案、模型/Loss等）。最终独立冷克隆恢复核验见MIGRATION_VERIFICATION_20261128.json；旧MIGRATION_VERIFICATION.json仅证明2026-10-25旧Oracle恢复。
+46项相关测试通过（迁移完整性/损坏/冲突不覆盖/路径与symlink拒绝、城市两条方案、模型/Loss等）。已在独立Git克隆实际恢复301文件、核验54分卷/全部安装文件SHA、严格加载13权重；A/B best权重参数确认为原baseline且epoch0。原基线3例CPU复现原GPU输出最大坐标差0.0001564m；简化pretrained_seed42主测试ADE0.04361777385m、响应1.011826966一致复现；城市A/B完整报告从保存预测精确复算一致；冷克隆中再次46项测试通过。没有新训练。核验记录MIGRATION_VERIFICATION_20261128.json；旧MIGRATION_VERIFICATION.json仅证明2026-10-25旧Oracle恢复。
 
 ## 2026-11-25：用户完成城市A/B，两组退化；B训练样本的道路响应也未学好
 

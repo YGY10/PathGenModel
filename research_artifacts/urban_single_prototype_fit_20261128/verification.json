@@ -1,0 +1,14 @@
+{
+  "strict_checkpoint_load": true,
+  "best_step": 875,
+  "saved_vs_recomputed_max_coordinate_error_m": 0.0,
+  "last_three_check_steps": [
+    1300,
+    1325,
+    1350
+  ],
+  "source_inputs_unchanged": true,
+  "best_checkpoint_sha256": "655cb6c20786443eb8ae4628130cb760631d46093c75f308a70c655530a68496",
+  "last_checkpoint_sha256": "f64a9aed30ee66239cf3e3d8438162847054051f2d24a0ce43878bfd8c865e86",
+  "source_script_sha256": "0033285be1ce654a142a6ad37fe236aab8c87443229051f97c7df7a19e21573c"
+}

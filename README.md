@@ -9,8 +9,11 @@ It includes the exact epoch90 mixed baseline, old replay splits, approved urban
 previews, A/B pilot outputs and geometry-control evidence. All parts and restored
 files are checksum verified; existing different results are never overwritten.
 The older `restore_research.py` restores the separate 2026-10-25 Oracle snapshot.
-The current next step is a single-urban-prototype fitting diagnostic; the latest
-A/B fine-tunes did not improve road response and do not replace the baseline.
+The single-urban-prototype fitting diagnostic now passes on three training inputs
+(ADE0.02341m, road response0.99580); this is not generalization evidence.
+See [the diagnostic protocol](README_URBAN_SINGLE_PROTOTYPE_FIT.md) before testing
+untrained road shifts/Guide variants. The latest A/B fine-tunes and this diagnostic
+checkpoint do not replace the mixed baseline.
 
 ## V4 ego poses
 

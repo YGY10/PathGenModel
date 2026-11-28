@@ -1,0 +1,46 @@
+{
+  "source_path": "outputs/diagnostic_assets_20261128/outputs/urban_road_response_pilot/20261125_v1/B_train.jsonl",
+  "source_sha256": "9e5474d043e295c5b03f571fb157652b0d1b828a61ab09835f3f65550e9c5534",
+  "init_path": "outputs/diagnostic_assets_20261128/outputs/training_road_mixed_guide_aug_v1/best.pt",
+  "init_sha256": "ab1965af887610c8bba23afa631813682d83f14476db1f8d139b5eee0190e23e",
+  "init_epoch": 90,
+  "ids": [
+    "urban_B_p02_s1_g01",
+    "urban_B_p02_s0_g01",
+    "urban_B_p02_s2_g01"
+  ],
+  "model": {
+    "point_dim": 6,
+    "attr_dim": 10,
+    "d_model": 128,
+    "nhead": 4,
+    "encoder_layers": 2,
+    "decoder_layers": 2,
+    "ff_dim": 256,
+    "dropout": 0.1,
+    "num_nav": 3
+  },
+  "loss": {
+    "position_weight": 1.0,
+    "second_difference_weight": 0.1,
+    "position_beta_m": 1.0,
+    "second_difference_beta_m": 0.1,
+    "exclude_start": true
+  },
+  "source_code_sha256": {
+    "Model/pathgen_model_v1.py": "a47f2e4aa4701cd62e078afb3bb911615552dfe536a67bac2a47906f96a11920",
+    "Model/losses.py": "2528f2a77877b97581550b5a2aa172b2d08a2544ce6d22f57a20a8e95b548465",
+    "Dataset/dataset.py": "97666c97f30ef45a2277008e04b8f24020962f4d2321af0a5f596e1cc7ce170f"
+  },
+  "scope": "Three training inputs; no independent validation, replay or generalization claim.",
+  "runtime": {
+    "python": "3.10.21 | packaged by conda-forge | (main, Aug 21 2026, 22:42:31) [GCC 14.4.0]",
+    "torch": "2.13.0+cu132",
+    "numpy": "1.26.4"
+  },
+  "encoded_polyline_counts": [
+    10,
+    10,
+    10
+  ]
+}

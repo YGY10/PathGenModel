@@ -1,5 +1,15 @@
 # PathGenModel 研究交接
 
+## 2026-11-28：城市左转单原型、固定Guide三道路可拟合，非泛化证明
+
+用户明确要求执行诊断，已CPU实际训练；原模型/编码/XY Loss源码不改，正确epoch90初始化SHA ab1965af...0190e23e。迁移core恢复至独立outputs/diagnostic_assets_20261128（268文件校验），本机旧epoch56及全部历史输出保留。
+新增scripts/run_urban_single_prototype_fit.py、configs/urban_single_prototype_fit_v1.json、README_URBAN_SINGLE_PROTOTYPE_FIT.md与4项测试。仅已审核B_train原型02/Guide01三条道路-1/0/+1m；Guide/nav/世界横截面固定，完整10token城市观测、81GT全有效，无回放/val/新Guide/新pose。
+原dropout0.1、AdamW1e-4前1000/之后3e-5、wd.01、clip1，三条全batch，最多2000步/25步评一次。事前阈值训练ADE≤.05、出口横偏≤.1、响应.8–1.2、出口全可测；连续3次通过停止，按最低训练ADE选best。实际1350步约49.4s，最后1300/1325/1350三次通过；最低ADE在875步，仍有优化波动，不代表长期/跨seed稳定。
+同三条baseline/best/last/最佳空BEV ADE1.796777/.023412/.047672/.955271；出口响应.061120/.995802/1.030506/0；出口横偏MAE1.791813/.015901/.055513/1.021226，均出口全可测。最佳三道路各ADE .029002/.018923/.022311。完整城市输入已能拟合这三个条件，不能从历史A/B失败直接断言架构没有道路依赖能力；也可能记住三个输入，不是通用几何或泛化证明。训练量/LR/回放同时改变，未分离因果因素。无旧val/独立测试，不替代正式基线或声称全验证0.05m。
+输出outputs/urban_single_prototype_fit/20261128_left_v1，含best/last权重、精确三输入/NPZ带ID、summary/history/provenance/verification及三张PNG。best重载重推与保存预测最大坐标差0；best SHA655cb6c20786443eb8ae4628130cb760631d46093c75f308a70c655530a68496。18项相关测试通过，三道路全程/出口放大和训练曲线已目检。
+小型报告/预测/图片另存research_artifacts/urban_single_prototype_fit_20261128供Git跟踪；历史54分卷迁移包不改，不包含本轮新权重。实际Python3.10.21/torch2.13.0+cu132（无CUDA）/numpy1.26.4，环境与历史不同已记录；未提交/推送。
+建议下一步冻结本次best，先测同原型未训练道路位移与Guide扰动（分开控制），再测独立原型/旧数据保持；目前无需优先做目标两边界Oracle。新增评估尚未执行，未启动其他训练。
+
 ## 2026-11-28：跨电脑续研打包，合并远端并保留精确数据与关键权重
 
 用户要求提交推送并做好交接，授权自行判断权重是否上传。已保存本机城市预览/A/B诊断代码，并合并origin/main的c173a50独立物理城市成对方案；两项实验严格区分，远端方案正式训练仍未运行，不能将其准备报告当训练结果。

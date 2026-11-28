@@ -1,0 +1,25 @@
+{
+  "source_path": "outputs/diagnostic_assets_20261128/outputs/urban_road_response_pilot/20261125_v1/B_train.jsonl",
+  "source_sha256": "9e5474d043e295c5b03f571fb157652b0d1b828a61ab09835f3f65550e9c5534",
+  "init_checkpoint": "outputs/diagnostic_assets_20261128/outputs/training_road_mixed_guide_aug_v1/best.pt",
+  "init_sha256": "ab1965af887610c8bba23afa631813682d83f14476db1f8d139b5eee0190e23e",
+  "prototype_id": "02",
+  "guide_variant": 1,
+  "device": "cpu",
+  "cpu_threads": 1,
+  "seed": 42,
+  "max_steps": 2000,
+  "evaluate_every": 25,
+  "learning_rate": 0.0001,
+  "lr_drop_step": 1000,
+  "lr_drop_factor": 0.3,
+  "weight_decay": 0.01,
+  "success_checks": 3,
+  "thresholds": {
+    "ade_m": 0.05,
+    "exit_lateral_mae_m": 0.1,
+    "gain_min": 0.8,
+    "gain_max": 1.2
+  },
+  "output_dir": "outputs/urban_single_prototype_fit/20261128_left_v1"
+}

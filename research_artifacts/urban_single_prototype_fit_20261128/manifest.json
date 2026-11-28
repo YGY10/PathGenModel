@@ -1,0 +1,58 @@
+{
+  "scope": "Single seed / three training inputs / not a generalization test",
+  "original_output": "outputs/urban_single_prototype_fit/20261128_left_v1",
+  "checkpoints_included": false,
+  "reproduction": "README_URBAN_SINGLE_PROTOTYPE_FIT.md",
+  "files": [
+    {
+      "path": "summary.json",
+      "bytes": 3790,
+      "sha256": "0e912f39cdec6944fd0ec7a155efe99ad563a9366db613ea1c80672c518b6702"
+    },
+    {
+      "path": "provenance.json",
+      "bytes": 1516,
+      "sha256": "5aba98f1f494e164efa92f5e6e12153c1481a4be5d3ac40f014300d37c40c570"
+    },
+    {
+      "path": "verification.json",
+      "bytes": 495,
+      "sha256": "2ad2f6e1a6f5ce84e289d9ec42107180529403d0388111363f0887b1001045bc"
+    },
+    {
+      "path": "config.json",
+      "bytes": 850,
+      "sha256": "05c3d97544fe10f6d5a79d8918fed7aa3da71e4417260a78956d9f5e0b2f3655"
+    },
+    {
+      "path": "fit.jsonl",
+      "bytes": 528006,
+      "sha256": "fd87876909d551674f1ad13575cfa5cb3d86f5621dc5f756edcee637aee4af19"
+    },
+    {
+      "path": "history.jsonl",
+      "bytes": 42929,
+      "sha256": "7a5ef81b76e453fe5bf21c64578c6810d250f06a38dcc5b8fcce4fd132af91d5"
+    },
+    {
+      "path": "predictions.npz",
+      "bytes": 7105,
+      "sha256": "fca4e1117645fe8bb65440d5f9e36df473c5802fdeb32b5f742b74fa2bb7af9e"
+    },
+    {
+      "path": "comparison.png",
+      "bytes": 435069,
+      "sha256": "21acd3f7804917c0994a591ab57217b8feb661d4260b54ae9aecfda12995d356"
+    },
+    {
+      "path": "response.png",
+      "bytes": 71478,
+      "sha256": "b3eeb2e800b54a0a86c849dc2cdeebcb28f7fc540af319d1ea46b0132f732871"
+    },
+    {
+      "path": "history.png",
+      "bytes": 107698,
+      "sha256": "d7feefc6254951ce62932e20f95f3c4d2be00d96144d93393941705e8cc42599"
+    }
+  ]
+}

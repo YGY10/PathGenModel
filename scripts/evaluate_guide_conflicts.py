@@ -27,7 +27,7 @@ from Scenario.build_dataset import arclength
 from Scenario.build_dataset_v4 import route_base, sample_world_guide
 from World.road_warp import ArmWarp, deform
 from World.intersection_generator_v4 import OUT
-from diagnose_paths import to_world, tangent, target_lane_polygon
+from scripts.diagnostics.diagnose_paths import to_world, tangent, target_lane_polygon
 from evaluate import load_model
 from train import inspect_split
 
@@ -83,8 +83,8 @@ def path_geometry_metrics(path, road, road_guard, curbs, sample_step=.1):
     """Centerline metrics. Max penetration sampled densely (<=step/2 underest.)."""
     line=LineString(path)
     outside=float(line.difference(road_guard).length)
-    # Full segment intersection, not only discrete vertex inclusion.
-    crosses=any(line.crosses(boundary) for boundary in curbs if line.envelope.intersects(boundary.envelope))
+    # Full segment crossing, including horizontal and vertical lines with degenerate envelopes.
+    crosses=any(line.crosses(boundary) for boundary in curbs)
     s=arclength(np.asarray(path))
     if s[-1]>0:
         ss=np.r_[np.arange(0.,s[-1],sample_step),s[-1]]

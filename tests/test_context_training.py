@@ -14,7 +14,7 @@ from Dataset.context_augmentation import (
 from Scenario.build_dataset_v4 import DEFAULT_QUALITIES
 from Scenario.build_fov_supplements import build_cache
 from Scenario.fov_supplement import supplement_candidates as shared_supplement
-from experiment_fov import supplement_candidates as original_supplement, ExperimentConfig
+from scripts.diagnostics.experiment_fov import supplement_candidates as original_supplement, ExperimentConfig
 
 
 @pytest.fixture

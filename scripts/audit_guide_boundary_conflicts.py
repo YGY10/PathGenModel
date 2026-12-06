@@ -19,8 +19,8 @@ from Dataset.dataset import _objects, resample
 from Dataset.audit_drivable import drivable_polygon
 from Dataset.audit_lane_visibility import target_boundaries, transform, sample_at
 from Scenario.export_oracle_lanes import entry_boundaries
-from diagnose_paths import to_world, tangent
-from diagnose_pose_progression import at_world_stations
+from scripts.diagnostics.diagnose_paths import to_world, tangent
+from scripts.diagnostics.diagnose_pose_progression import at_world_stations
 from train import inspect_split
 
 
@@ -126,7 +126,7 @@ def main():
                 exit_mask = np.arange(81) >= route['exit_s']-md['ego_route_s_m']+3
                 # Diagnostic equal-index GT stations, not a path-nearest rematch.
                 exit_ids = target_boundaries(world, route)
-                from diagnose_paths import target_lane_polygon
+                from scripts.diagnostics.diagnose_paths import target_lane_polygon
                 lane_key = ('lane',wid,nav)
                 if lane_key not in physical_cache:
                     physical_cache[lane_key] = target_lane_polygon(world, route).buffer(.08)

@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "name": "custom_scene",
+  "navigation": "left",
+  "entities": [
+    {
+      "id": "line_1",
+      "kind": "line",
+      "mode": "polyline",
+      "points": [
+        [
+          5.11256742477417,
+          6.645470142364502
+        ],
+        [
+          12.980948448181152,
+          32.287696838378906
+        ]
+      ],
+      "confidence": 1,
+      "color": "yellow",
+      "line_style": "solid"
+    },
+    {
+      "id": "line_2",
+      "kind": "line",
+      "mode": "polyline",
+      "points": [
+        [
+          8.227768898010254,
+          5.517280101776123
+        ],
+        [
+          29.070322036743164,
+          72.90153503417969
+        ]
+      ],
+      "confidence": 1,
+      "color": "white",
+      "line_style": "dashed"
+    },
+    {
+      "id": "line_3",
+      "kind": "line",
+      "mode": "polyline",
+      "points": [
+        [
+          11.640626907348633,
+          4.744043827056885
+        ],
+        [
+          28.71192741394043,
+          57.50410079956055
+        ]
+      ],
+      "confidence": 1,
+      "color": "white",
+      "line_style": "dashed"
+    },
+    {
+      "id": "line_4",
+      "kind": "line",
+      "mode": "polyline",
+      "points": [
+        [
+          2.2161905765533447,
+          10.330914497375488
+        ],
+        [
+          21.078556060791016,
+          72.63331604003906
+        ]
+      ],
+      "confidence": 1,
+      "color": "white",
+      "line_style": "dashed"
+    },
+    {
+      "id": "guide_1",
+      "kind": "guide",
+      "mode": "polyline",
+      "points": [
+        [
+          0.06856882572174072,
+          -0.8588618636131287
+        ],
+        [
+          8.742847442626953,
+          15.948383331298828
+        ],
+        [
+          27.065181732177734,
+          77.27679443359375
+        ]
+      ],
+      "confidence": 1,
+      "color": "white",
+      "line_style": "dashed",
+      "guide_segments": [
+        {
+          "start_s": 0,
+          "end_s": 9,
+          "lane_type": "normal",
+          "in_junction": true
+        },
+        {
+          "start_s": 9,
+          "end_s": 82.92055154617077,
+          "lane_type": "normal",
+          "in_junction": false
+        }
+      ]
+    },
+    {
+      "id": "gt_1",
+      "kind": "gt",
+      "mode": "bezier",
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          6.5,
+          -7.5
+        ],
+        [
+          26,
+          73.33333333333334
+        ],
+        [
+          28,
+          75
+        ]
+      ],
+      "confidence": 1,
+      "color": "white",
+      "line_style": "dashed"
+    }
+  ]
+}

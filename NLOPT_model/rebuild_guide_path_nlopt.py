@@ -353,6 +353,52 @@ def _traffic_lines(bev_lines, curbs):
     return result
 
 
+def _line_side_votes(guide_path, lines):
+    """Measure line length on either side of the original Guide's forward direction."""
+    guide_xy = np.asarray(guide_path, dtype=float)
+    guide = _SegmentGeometry.from_endpoints(guide_xy[:-1], guide_xy[1:])
+    guide = guide[~guide.degenerate]
+    votes = []
+    for line in lines:
+        left = right = overlap = 0.0
+        if len(guide.length):
+            geometry = line["geometry"]
+            geometry = geometry[~geometry.degenerate]
+            counts = np.ceil(geometry.length / 0.25).astype(int)
+            segments = np.repeat(np.arange(len(counts)), counts)
+            sample_index = np.arange(len(segments)) - np.repeat(np.cumsum(counts) - counts, counts)
+            weights = geometry.length[segments] / counts[segments]
+            samples = geometry.start[segments] + (sample_index + 0.5)[:, None] * weights[:, None] * geometry.unit[segments]
+            for start in range(0, len(samples), 256):
+                points = samples[start:start + 256]
+                distance, projected = _point_distance(points[:, None, :], guide)
+                nearest = np.argmin(distance, axis=1)
+                delta = points - projected[np.arange(len(points)), nearest]
+                forward = guide.unit[nearest]
+                along = (delta * forward).sum(axis=1)
+                # Exclude samples whose projection is past either end of the Guide.
+                valid = ~(((nearest == 0) & (along < -GEOMETRY_EPSILON)) |
+                          ((nearest == len(guide.length) - 1) & (along > GEOMETRY_EPSILON)))
+                signed = _cross(forward, delta)
+                weight = weights[start:start + 256]
+                left += float(weight[valid & (signed > 0.10)].sum())
+                right += float(weight[valid & (signed < -0.10)].sum())
+                overlap += float(weight[valid].sum())
+
+        left_ratio = left / overlap if overlap else None
+        right_ratio = right / overlap if overlap else None
+        neutral_ratio = max(0.0, 1 - left_ratio - right_ratio) if overlap else None
+        preferred = None
+        if left >= max(1.0, 0.60 * overlap):
+            preferred = "right"
+        elif right >= max(1.0, 0.60 * overlap):
+            preferred = "left"
+        votes.append(dict(line_id=line["id"], hard_boundary=line["hard"], overlap_length_m=overlap,
+                          left_ratio=left_ratio, right_ratio=right_ratio, neutral_ratio=neutral_ratio,
+                          preferred_side=preferred))
+    return votes
+
+
 class GuidePathProblem:
     """Fixed geometry/cache plus the two callbacks; useful for breakpoints."""
 
@@ -475,7 +521,7 @@ class GuidePathProblem:
         return rows
 
 
-def _solve(problem, offsets, fixed_prefix=0, *, fixed_mask=None):
+def _solve(problem, offsets, fixed_prefix=0, *, fixed_mask=None, initial_clearance=None):
     import nlopt
 
     begin = perf_counter()
@@ -483,7 +529,8 @@ def _solve(problem, offsets, fixed_prefix=0, *, fixed_mask=None):
     initial_cost = problem.objective(offsets)[0]
     if not np.isfinite(initial_cost):
         raise ValueError("invalid initial objective")
-    initial_clearance = problem.clearance_diagnostics(offsets)
+    if initial_clearance is None:
+        initial_clearance = problem.clearance_diagnostics(offsets)
     history = []
     optimizer = nlopt.opt(nlopt.LD_SLSQP, len(offsets))
     lower = np.full(len(offsets), -cfg.max_lateral_offset, dtype=float)
@@ -568,7 +615,7 @@ def _solve(problem, offsets, fixed_prefix=0, *, fixed_mask=None):
     return (diagnostics["candidate_xy"].copy() if accepted else None), diagnostics
 
 
-def _repair_candidates(problem, initial_clearance, crossings, fixed):
+def _repair_candidates(problem, initial_clearance, crossings, fixed, query_signs, direction_misses):
     """Search in whole-curve offset space, using hard clearance to screen seeds."""
     cfg = problem.config
     stations = problem.s.astype(float)
@@ -592,10 +639,11 @@ def _repair_candidates(problem, initial_clearance, crossings, fixed):
     visited.add(zero.tobytes())
     for round_index in range(rounds):
         scales = (0.375, 0.625, 1.) if round_index == 0 else (0.1875, 0.375, 0.625, 1.)
-        amplitudes = [sign * scale * cfg.max_lateral_offset for scale in scales for sign in (1, -1)]
         proposals = []
         for _, offsets, excess in beam:
             worst = int(np.argmax(excess))
+            signs = (-1, 1) if query_signs[worst] < 0 else (1, -1)
+            amplitudes = [sign * scale * cfg.max_lateral_offset for scale in scales for sign in signs]
             blocked = np.zeros(len(stations), dtype=bool)
             for first, last in zip(starts[excess > 0], ends[excess > 0]):
                 blocked[first:last + 1] = True
@@ -625,7 +673,7 @@ def _repair_candidates(problem, initial_clearance, crossings, fixed):
                     visited.add(signature)
                     ranked = score(trial)
                     if ranked[0][0] == 0:
-                        feasible.append((problem.objective(trial)[0], trial))
+                        feasible.append(((direction_misses(trial), problem.objective(trial)[0]), trial))
                     else:
                         proposals.append(ranked)
 
@@ -638,8 +686,7 @@ def _repair_candidates(problem, initial_clearance, crossings, fixed):
                 if len(beam) == beam_width:
                     break
 
-    # Keep distinct bypasses as separate hypotheses, including different signs at
-    # the original crossings. The sign is used for diversity, never as a curb rule.
+    # Keep a fallback bypass when it differs in direction at the original crossings.
     modes = {}
     for _, offsets in sorted(feasible, key=lambda item: item[0]):
         mode = tuple(np.sign(offsets[row["first"]] + offsets[row["last"]]) for row in crossings)
@@ -695,11 +742,14 @@ def _joint_layers(problem, first, last, grid, point_queries, link_queries, fixed
     return options, connections, checked_links
 
 
-def _joint_offsets(options, connections, station_steps, cfg, alternative=None):
+def _joint_offsets(options, connections, station_steps, cfg, alternative=None, required_signs=None):
     """Propagate joint offset and slope costs forward, then recover one seed."""
+    required_signs = {} if required_signs is None else required_signs
+    if alternative is not None:
+        required_signs = {**required_signs, alternative[0]: -alternative[1]}
     costs = cfg.guide_weight * options[0]**2
-    if alternative is not None and alternative[0] == 0:
-        costs[options[0] * alternative[1] >= 0] = np.inf
+    if 0 in required_signs:
+        costs[options[0] * required_signs[0] <= 0] = np.inf
     parents = []
     for i, (links, step) in enumerate(zip(connections, station_steps), start=1):
         previous, current = options[i - 1], options[i]
@@ -711,8 +761,8 @@ def _joint_offsets(options, connections, station_steps, cfg, alternative=None):
         preference = np.argsort(np.abs(previous), kind="stable")
         predecessor = preference[np.argmin(cost[preference], axis=0)]
         costs = cost[predecessor, np.arange(len(current))]
-        if alternative is not None and i == alternative[0]:
-            costs[current * alternative[1] >= 0] = np.inf
+        if i in required_signs:
+            costs[current * required_signs[i] <= 0] = np.inf
         if not np.isfinite(costs).any():
             return None
         parents.append(predecessor)
@@ -727,7 +777,7 @@ def _joint_offsets(options, connections, station_steps, cfg, alternative=None):
     return offsets
 
 
-def _joint_repair_candidates(problem, initial, crossings, fixed):
+def _joint_repair_candidates(problem, initial, crossings, fixed, *, preferred=None, protected=()):
     """Search connected offsets for all conflicting curbs in one local window."""
     cfg = problem.config
     violated = [row for row in initial
@@ -745,6 +795,15 @@ def _joint_repair_candidates(problem, initial, crossings, fixed):
             queries = point_queries if a == b else link_queries
             queries[a].append((problem.lines[line]["geometry"][indices],
                                problem.lines[line]["clearance"] + cfg.curb_margin))
+    for geometry in protected:
+        for i in range(first, last):
+            start, end = problem.guide[i:i + 2]
+            radius = cfg.max_lateral_offset + 0.5 * np.linalg.norm(end - start) + GEOMETRY_EPSILON
+            nearby = _point_distance(0.5 * (start + end), geometry)[0] <= radius
+            if nearby.any():
+                link_queries[i].append((geometry[nearby], GEOMETRY_EPSILON))
+    required_signs = {i - first: sign for i, sign in preferred.items()} if preferred else {}
+    alternate_pivots = () if preferred else sorted({row["last"] - first for row in crossings})
     station_steps = np.diff(problem.s[first:last + 1].astype(float))
     limit = cfg.max_lateral_offset
     for divisions in (16, 32, 80):
@@ -755,11 +814,13 @@ def _joint_repair_candidates(problem, initial, crossings, fixed):
         repair["candidate_links_checked"] += checked
         if options is None:
             continue
-        joint = _joint_offsets(options, links, station_steps, cfg)
+        joint = _joint_offsets(options, links, station_steps, cfg, required_signs=required_signs)
+        if joint is None:
+            continue
         paths = [joint]
         # Keep a second geometric branch when it can bypass an original crossing
         # on the opposite side, with its own feasible connecting segments.
-        for pivot in sorted({row["last"] - first for row in crossings}):
+        for pivot in alternate_pivots:
             sign = np.sign(joint[pivot])
             if sign and np.any(options[pivot] * sign < 0):
                 second = _joint_offsets(options, links, station_steps, cfg, alternative=(pivot, sign))
@@ -780,17 +841,27 @@ def _joint_repair_candidates(problem, initial, crossings, fixed):
     return [], repair
 
 
-def _refine_repair_seeds(problem, seeds, baseline, repair, fixed, seed_source):
-    best_path, best_debug = None, baseline
-    for seed in seeds:
+def _refine_repair_seeds(problem, seeds, repair, fixed, seed_source, direction_misses, protected=()):
+    best_path, best_debug = None, None
+    best_rank = (math.inf, math.inf)
+    for seed in sorted(seeds, key=direction_misses):
         path, debug = _solve(problem, seed, fixed_mask=fixed)
+        misses = direction_misses(debug["offsets"]) if path is not None else None
+        error = debug["error"]
+        if path is not None and seed_source == "clearance_grid":
+            xy = path.astype(float)
+            if misses or any(not _clear_link_mask(xy[:-1], xy[1:], geometry, GEOMETRY_EPSILON).all()
+                             for geometry in protected):
+                path, error = None, "refinement left the preferred corridor"
         repair["attempts"].append(dict(seed_source=seed_source,
-                                       accepted=debug["accepted"], status=debug["solver_status"],
+                                       accepted=path is not None, status=debug["solver_status"],
                                        evaluations=debug["evaluations"], solve_ms=debug["solve_ms"],
                                        min_seed_clearance_m=min((row["distance"] for row in debug["initial_curb_clearance"]),
                                                                 default=None),
-                                       error=debug["error"]))
-        if path is not None and (best_path is None or debug["final_cost"] < best_debug["final_cost"]):
+                                       direction_misses=misses,
+                                       error=error))
+        if path is not None and (misses, debug["final_cost"]) < best_rank:
+            best_rank = (misses, debug["final_cost"])
             best_path, best_debug = path, debug
             repair["selected_attempt"] = len(repair["attempts"]) - 1
             repair["seed_source"] = seed_source
@@ -798,45 +869,84 @@ def _refine_repair_seeds(problem, seeds, baseline, repair, fixed, seed_source):
     return best_path, best_debug
 
 
+def _preferred_corridor(problem, probes):
+    """Keep the nearest previously uncrossed dashed line on the voted side."""
+    preferred, neighbors = {}, set()
+    for _, _, pivot, sign in probes.values():
+        if preferred.get(pivot, sign) != sign:
+            return {}, []
+        preferred[pivot] = sign
+        nearest = (math.inf, None)
+        if problem.dashed_repel_scales[pivot] < 1.0:
+            continue
+        for index, line in enumerate(problem.lines):
+            if line["hard"] or not line["dashed"]:
+                continue
+            geometry = line["geometry"]
+            distance, _, point = _nearest(problem.guide[pivot], geometry)
+            lateral = (point - problem.guide[pivot]) @ problem.normals[pivot]
+            if distance < min(nearest[0], problem.config.max_lateral_offset) and sign * lateral > 0:
+                if _clear_link_mask(problem.guide[:-1], problem.guide[1:], geometry, GEOMETRY_EPSILON).all():
+                    nearest = (distance, index)
+        if nearest[1] is not None:
+            neighbors.add(nearest[1])
+    return preferred, sorted(neighbors)
+
+
 def _has_clearance_violation(rows, config):
     return any(row["distance"] < row["required_clearance_m"] + config.curb_margin - config.curb_tolerance
                for row in rows)
 
 
-def _recover_crossing(problem, baseline):
-    base_clearance = baseline["initial_curb_clearance"]
-    repair = dict(attempted=False, outcome="no_initial_clearance_violation", candidates_checked=0,
-                  feasible_candidates=0, attempts=[])
+def _recover_crossing(problem, initial, trigger, line_votes):
+    repair = dict(attempted=True, trigger=trigger, fixed_prefix_points=0, fixed_station_indices=[], attempts=[])
     cfg = problem.config
-    if not _has_clearance_violation(base_clearance, cfg):
-        return None, baseline, repair
-    repair["trigger"] = "initial_crossing" if any(row["distance"] == 0 for row in base_clearance) else "initial_clearance_violation"
-    zero = np.zeros(len(problem.s))
-    initial = base_clearance
-    def violates(row, tolerance=0.0):
-        return row["distance"] < row["required_clearance_m"] + cfg.curb_margin - tolerance
-    violated = [row for row in initial if violates(row)]
+    violated = [row for row in initial if row["distance"] < row["required_clearance_m"] + cfg.curb_margin]
     crossings = [row for row in initial if row["distance"] == 0]
-    if not crossings and violated:
+    if not crossings:
         # Near-boundary failures also need a bypass hypothesis without a crossing.
         crossings = [min(violated, key=lambda row: row["distance"])]
+
+    signs = {"left": 1, "right": -1, None: 0}
+    query_signs = [signs[line_votes[line]["preferred_side"]] for _, _, line, _ in problem.curb_queries]
+    # Count each conflicted boundary once, at its worst initial clearance.
+    probes = {}
+    for (first, last, line, _), row, sign in zip(problem.curb_queries, initial, query_signs):
+        clearance = row["distance"] - row["required_clearance_m"]
+        if sign and clearance < cfg.curb_margin and (line not in probes or clearance < probes[line][0]):
+            probes[line] = (clearance, first, last, sign)
+    repair["preferred_boundaries"] = [line_votes[line]["line_id"] for line in probes]
+
+    def direction_misses(offsets):
+        return sum(bool(sign * (offsets[first] + offsets[last]) <= 0) for _, first, last, sign in probes.values())
+
     # Optimise the Guide itself: every station, including both endpoints,
     # is free. s=0 has no special relationship to the ego origin.
     fixed = np.zeros(len(problem.s), dtype=bool)
-    repair.update(attempted=True, fixed_prefix_points=0, fixed_station_indices=[])
 
     started = perf_counter()
-    if all(not violates(row, cfg.curb_tolerance) for row in initial):
-        seeds, checked, feasible = [zero], 0, 1
-    else:
-        seeds, checked, feasible = _repair_candidates(problem, initial, crossings, fixed)
-    repair.update(candidates_checked=checked, feasible_candidates=feasible,
-                  search_ms=(perf_counter() - started) * 1000)
-    best_path, best_debug = _refine_repair_seeds(problem, seeds, baseline, repair, fixed, "local")
+    preferred, neighbors = _preferred_corridor(problem, probes) if cfg.joint_repair and probes else ({}, [])
+    repair.update(candidates_checked=0, feasible_candidates=0, search_ms=0.0)
+    if preferred:
+        protected = [problem.lines[i]["geometry"] for i in neighbors]
+        seeds, search = _joint_repair_candidates(problem, initial, crossings, fixed,
+                                                 preferred=preferred, protected=protected)
+        search.update(protected_lines=[problem.lines[i]["id"] for i in neighbors],
+                      search_ms=(perf_counter() - started) * 1000)
+        repair.update(clearance_grid=search, feasible_candidates=len(seeds), search_ms=search["search_ms"])
+        path, debug = _refine_repair_seeds(problem, seeds, repair, fixed, "clearance_grid", direction_misses, protected)
+        if path is not None:
+            repair["outcome"] = "recovered"
+            return path, debug, repair
 
-    # Distinct input fragments can have identical IDs, so count unique line indices.
-    violating_curbs = {query[2] for query, row in zip(problem.curb_queries, initial) if violates(row)}
-    if best_path is None and cfg.joint_repair and violating_curbs:
+    started = perf_counter()
+    seeds, checked, feasible = _repair_candidates(problem, initial, crossings, fixed, query_signs, direction_misses)
+    repair["candidates_checked"] = checked
+    repair["feasible_candidates"] += feasible
+    repair["search_ms"] += (perf_counter() - started) * 1000
+    best_path, best_debug = _refine_repair_seeds(problem, seeds, repair, fixed, "local", direction_misses)
+
+    if best_path is None and cfg.joint_repair and violated:
         # Also use the existing grid search when local bumps miss a narrow
         # feasible corridor, even if only one boundary initially violates clearance.
         joint_start = perf_counter()
@@ -844,13 +954,11 @@ def _recover_crossing(problem, baseline):
         repair["joint"]["search_ms"] = (perf_counter() - joint_start) * 1000
         repair["search_ms"] += repair["joint"]["search_ms"]
         repair["feasible_candidates"] += len(seeds)
-        best_path, best_debug = _refine_repair_seeds(problem, seeds, baseline, repair, fixed, "joint")
+        best_path, best_debug = _refine_repair_seeds(problem, seeds, repair, fixed, "joint", direction_misses)
 
     repair["outcome"] = "refinement_failed" if repair["attempts"] else "no_feasible_seed"
     if best_path is not None:
         repair["outcome"] = "recovered"
-        best_debug.update(initial_curb_clearance=initial,
-                          initial_cost=baseline["initial_cost"])
     return best_path, best_debug, repair
 
 
@@ -868,28 +976,47 @@ def rebuild_guide_path_by_nlopt(
     Split intervals lower only dashed-line soft repulsion, with smooth transitions;
     in_junction is retained for diagnostics and does not change optimisation.
 
-    Recovery runs after a failed zero-start solve with insufficient initial hard clearance
-    (including crossings).
+    An initial crossing triggers recovery before the zero-start solve. An initial
+    clearance violation without a crossing triggers recovery if the zero-start solve fails.
     All Guide stations remain free, including endpoints. There is no ego
     connection check, fixed ego anchor, or special resampling at s=0.
     Solid lane markings (line_style="solid") share hard-boundary recovery
     with curbs. Their clearance is half_vehicle_width; curbs add
     curb_safety_margin. Missing styles retain the previous soft-only behavior.
-    NloptConfig(joint_repair=False) uses the local
-    recovery alone. Pass repair_crossings=False for the original single-start
+    Recovery first tries a clearance grid when line votes give a preferred side.
+    NloptConfig(joint_repair=False) uses the local recovery alone.
+    Pass repair_crossings=False for the original single-start
     branch. Failure returns None and diagnostics.
     """
     begin = perf_counter()
     bev_lines, curbs = tuple(bev_lines), tuple(curbs)
     problem = GuidePathProblem(guide_path, bev_lines, curbs, config, guide_s=guide_s, guide_yaw=guide_yaw,
                                guide_segments=guide_segments)
-    path, baseline = _solve(problem, np.zeros(len(problem.s)))
-    debug = baseline
-    repair = dict(attempted=False, outcome="baseline_accepted" if path is not None else "disabled",
+    line_votes = _line_side_votes(guide_path, problem.lines)
+    zero = np.zeros(len(problem.s))
+    initial = problem.clearance_diagnostics(zero) if repair_crossings else None
+    initial_crossing = initial is not None and any(row["distance"] == 0 for row in initial)
+    path, debug = None, None
+    repair = dict(attempted=False, outcome="no_initial_clearance_violation" if repair_crossings else "disabled",
                   candidates_checked=0, feasible_candidates=0, attempts=[])
-    if repair_crossings and path is None:
-        path, debug, repair = _recover_crossing(problem, baseline)
-    repair["baseline"] = {key: baseline[key] for key in ("accepted", "solver_status", "error", "evaluations", "solve_ms")}
-    debug.update(total_ms=(perf_counter() - begin) * 1000, repair=repair,
+    baseline = dict(attempted=False, accepted=None, solver_status=None, error="", evaluations=0, solve_ms=0.0)
+    if initial_crossing:
+        path, debug, repair = _recover_crossing(problem, initial, "initial_crossing", line_votes)
+
+    if path is None:
+        path, debug = _solve(problem, zero, initial_clearance=initial)
+        baseline.update({key: debug[key] for key in ("accepted", "solver_status", "error", "evaluations", "solve_ms")},
+                        attempted=True)
+        if path is not None:
+            repair["outcome"] = "baseline_accepted"
+        elif initial is not None and not initial_crossing and _has_clearance_violation(initial, problem.config):
+            path, recovered_debug, repair = _recover_crossing(problem, initial, "initial_clearance_violation", line_votes)
+            if path is not None:
+                debug = recovered_debug
+
+    if repair["outcome"] == "recovered":
+        debug.update(initial_curb_clearance=initial, initial_cost=problem.objective(zero)[0])
+    repair["baseline"] = baseline
+    debug.update(total_ms=(perf_counter() - begin) * 1000, repair=repair, line_side_votes=line_votes,
                  guide_frame_source="provided" if guide_s is not None and guide_yaw is not None else "partly_or_fully_derived")
     return path, debug

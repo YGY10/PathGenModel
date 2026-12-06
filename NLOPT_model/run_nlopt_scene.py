@@ -22,7 +22,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 # Set this to the editor's exported input.json or a standalone input JSON.
-INPUT_JSON = Path("scene_editor/20261130_155911_425542/input.json")
+INPUT_JSON = Path("scene_editor/20261206_165736_707984/input.json")
 OUTPUT_ROOT = Path(__file__).resolve().parent / "outputs"
 CONFIG = NloptConfig(half_vehicle_width=1.0, curb_safety_margin=0.5)
 REPAIR_CROSSINGS = True  # Set False to run the original zero-start solver only.
@@ -153,6 +153,7 @@ def main():
         "solve_ms": debug["solve_ms"],
         "total_ms": debug["total_ms"],
         "repair": debug["repair"],
+        "line_side_votes": debug["line_side_votes"],
         "curb_constraints": debug["curb_constraints"],
         "initial_min_queried_curb_clearance_m": min(
             (row["distance"] for row in debug["initial_curb_clearance"]), default=None),
@@ -175,6 +176,14 @@ def main():
     print(f"{scene_id}: {'accepted' if path is not None else 'rejected'} (solver status {debug['solver_status']})")
     if debug["repair"].get("trigger"):
         print(f"Hard-clearance recovery: {debug['repair']['outcome']}")
+    for vote in debug["line_side_votes"]:
+        kind = "hard" if vote["hard_boundary"] else "soft"
+        if vote["left_ratio"] is None:
+            print(f"Guide side {vote['line_id']} ({kind}): no overlap")
+            continue
+        print(f"Guide side {vote['line_id']} ({kind}): left={vote['left_ratio']:.1%}, "
+              f"right={vote['right_ratio']:.1%}, neutral={vote['neutral_ratio']:.1%}, "
+              f"overlap={vote['overlap_length_m']:.2f} m, preferred={vote['preferred_side'] or 'either'}")
     if debug["error"]:
         print(debug["error"])
     print(f"Results: {destination}")

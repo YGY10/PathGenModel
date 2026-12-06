@@ -17,34 +17,24 @@ def straight_case(start, curb_x, *, repair=True):
 
 def check_recovered_path(path, debug, curb):
     assert path is not None and debug["repair"]["outcome"] == "recovered"
-    repair = debug["repair"]
-    anchor = repair["ego_anchor_index"]
-    assert debug["guide_s"][anchor] == 0 and debug["offsets"][anchor] == 0
-    np.testing.assert_array_equal(path[repair["fixed_station_indices"]],
-                                  debug["sampled_guide"][repair["fixed_station_indices"]])
+    assert debug["accepted"] and debug["repair"]["fixed_station_indices"] == []
     distances = [solver.segment_to_traffic_line_distance(start, end, curb[None])[0]
                  for start, end in zip(path.astype(float), path[1:].astype(float))]
     assert min(distances) >= debug["config"]["curb_repel_distance"]
-    return anchor
 
 
-def test_negative_stations_preserve_clear_rear_when_recovering_front():
-    path, debug, curb = straight_case(-10, 12)
-    anchor = check_recovered_path(path, debug, curb)
-    assert debug["repair"]["rear_policy"] == "preserved"
-    assert debug["guide_s"][0] == -10 and not debug["repair"]["resampled_at_ego"]
-    np.testing.assert_array_equal(path[:anchor + 1], debug["sampled_guide"][:anchor + 1])
+@pytest.mark.parametrize("curb_x", [12, -6])
+def test_crossing_recovery_keeps_sampling_grid_and_continuous_clearance(curb_x):
+    _, original, _ = straight_case(-10, curb_x, repair=False)
+    path, debug, curb = straight_case(-10, curb_x)
+    check_recovered_path(path, debug, curb)
+    assert debug["repair"]["trigger"] == "initial_crossing"
+    np.testing.assert_array_equal(debug["guide_s"], original["guide_s"])
+    near_curb = np.argmin(np.abs(debug["guide_s"] - curb_x))
+    assert abs(debug["offsets"][near_curb]) >= debug["config"]["curb_repel_distance"]
 
 
-def test_rear_crossing_is_repaired_with_anchor_and_front_fixed():
-    path, debug, curb = straight_case(-10, -6)
-    anchor = check_recovered_path(path, debug, curb)
-    assert debug["repair"]["rear_policy"] == "repair"
-    assert np.any(np.abs(debug["offsets"][:anchor]) > 1.5)
-    np.testing.assert_array_equal(path[anchor:], debug["sampled_guide"][anchor:])
-
-
-def test_gap_in_sampling_across_ego_is_resampled_for_recovery():
+def test_gap_in_sampling_across_ego_keeps_original_stations():
     _, original, _ = straight_case(-9.9, -1.8, repair=False)
     assert not original["accepted"] and 0 not in original["guide_s"]
     assert any(row["distance"] == 0 and row["first_s"] < 0 < row["last_s"]
@@ -52,19 +42,16 @@ def test_gap_in_sampling_across_ego_is_resampled_for_recovery():
 
     path, debug, curb = straight_case(-9.9, -1.8)
     check_recovered_path(path, debug, curb)
-    assert debug["repair"]["resampled_at_ego"]
-    steps = np.diff(debug["guide_s"])
-    assert steps.min() > 1.9 and steps.max() <= 2.0
+    np.testing.assert_array_equal(debug["guide_s"], original["guide_s"])
     assert all(row["first_s"] == debug["guide_s"][row["first"]] and
                row["last_s"] == debug["guide_s"][row["last"]]
                for row in debug["initial_curb_clearance"])
 
 
-def test_recovery_rejects_an_unsafe_ego_anchor():
-    path, debug, _ = straight_case(-9.9, -0.3)
-    assert path is None and debug["repair"]["outcome"] == "no_clear_ego_entry"
-    assert debug["repair"]["ego_anchor_s_m"] == 0
-    assert debug["repair"]["ego_entry_clearance_m"] < 1.5
+def test_recovery_checks_guide_but_does_not_require_safe_ego_origin():
+    path, debug, curb = straight_case(-9.9, -0.3)
+    assert abs(curb[0, 0]) < debug["config"]["curb_repel_distance"]
+    check_recovered_path(path, debug, curb)
 
 
 def test_joint_search_runs_when_all_local_refinements_fail(monkeypatch):

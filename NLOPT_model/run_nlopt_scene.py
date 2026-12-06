@@ -15,15 +15,16 @@ from matplotlib.ticker import MaxNLocator
 import numpy as np
 
 if __package__:
-    from .rebuild_guide_path_nlopt import rebuild_guide_path_by_nlopt
+    from .rebuild_guide_path_nlopt import NloptConfig, rebuild_guide_path_by_nlopt
 else:
-    from rebuild_guide_path_nlopt import rebuild_guide_path_by_nlopt
+    from rebuild_guide_path_nlopt import NloptConfig, rebuild_guide_path_by_nlopt
 
 
 ROOT = Path(__file__).resolve().parents[1]
 # Set this to the editor's exported input.json or a standalone input JSON.
-INPUT_JSON = Path("/home/ygy/PathGenModel/scene_editor/20261129_123222_961492/input.json")
+INPUT_JSON = Path("scene_editor/20261130_155911_425542/input.json")
 OUTPUT_ROOT = Path(__file__).resolve().parent / "outputs"
+CONFIG = NloptConfig(half_vehicle_width=1.0, curb_safety_margin=0.5)
 REPAIR_CROSSINGS = True  # Set False to run the original zero-start solver only.
 
 
@@ -48,6 +49,17 @@ def scene_lines(scene, field):
     return lines
 
 
+def scene_guide_stations(scene, guide):
+    """Editor exports 81 samples at original stations 0..80, even at corners."""
+    if scene.get("guide_s") is not None:
+        return scene["guide_s"]
+    if scene.get("guide_segments") is None:
+        return None
+    if (scene.get("coordinate_system") == "ego_at_start_x_forward_y_left_m" and len(guide) == 81):
+        return np.arange(81, dtype=float)
+    raise ValueError("Semantic Guide requires guide_s; cannot infer stations for this input")
+
+
 def save_plot(destination, scene_id, guide, bev_lines, curbs, gt, path, debug):
     figure = Figure(figsize=(10, 8), layout="constrained")
     canvas = FigureCanvasAgg(figure)
@@ -56,9 +68,16 @@ def save_plot(destination, scene_id, guide, bev_lines, curbs, gt, path, debug):
     def draw(points, label, **style):
         ax.plot(-points[:, 1], points[:, 0], label=label, **style)
 
-    for lines, label, color in ((bev_lines, "Lane markings", "#a0a0a0"), (curbs, "Road boundaries", "#343434")):
-        for index, line in enumerate(lines):
-            draw(line["points"], label if index == 0 else None, color=color, linewidth=1.3)
+    seen = set()
+    for line in bev_lines:
+        style = str(line.get("line_style", "")).lower()
+        label = {"solid": "Solid lane marking", "dashed": "Dashed lane marking"}.get(
+            style, "Lane marking (unspecified)")
+        draw(line["points"], label if label not in seen else None, color="#a0a0a0",
+             linestyle="--" if style == "dashed" else "-", linewidth=1.3)
+        seen.add(label)
+    for index, line in enumerate(curbs):
+        draw(line["points"], "Road boundaries" if index == 0 else None, color="#343434", linewidth=1.3)
 
     draw(guide, "Guide", color="#d58b00", linestyle="--", linewidth=1.6)
     # if gt is not None:
@@ -78,12 +97,15 @@ def save_plot(destination, scene_id, guide, bev_lines, curbs, gt, path, debug):
 
     outcome = "Accepted" if accepted else "Rejected"
     if repaired:
-        outcome += " after crossing repair"
+        outcome += " after hard-clearance recovery"
     figure.suptitle(f"{scene_id}\n{outcome} | solver status {debug['solver_status']} | {debug['evaluations']} evaluations")
     ax.set(xlabel="Right (-ego y), m", ylabel="Forward (ego x), m", aspect="equal")
     if np.ptp(ax.get_xlim()) < 0.2 * np.ptp(ax.get_ylim()):
         ax.xaxis.set_major_locator(MaxNLocator(nbins=2))
     ax.grid(alpha=0.2)
+    for row in debug.get("guide_segments") or []:
+        if row["lane_type"] == "split":
+            offsets_ax.axvspan(row["start_s"], row["end_s"], color="#b744ae", alpha=.12)
     offsets_ax.axhline(0, color="#a0a0a0", linewidth=1)
     offsets_ax.plot(debug["guide_s"], debug["offsets"], linewidth=1.8, **result_style)
     offsets_ax.set(xlabel="Guide station, m", ylabel="Lateral offset (positive left), m",
@@ -107,8 +129,9 @@ def main():
 
     try:
         path, debug = rebuild_guide_path_by_nlopt(
-            guide, bev_lines, curbs, guide_s=scene.get("guide_s"), guide_yaw=scene.get("guide_yaw"),
-            repair_crossings=REPAIR_CROSSINGS)
+            guide, bev_lines, curbs, guide_s=scene_guide_stations(scene, guide), guide_yaw=scene.get("guide_yaw"),
+            guide_segments=scene.get("guide_segments"),
+            config=CONFIG, repair_crossings=REPAIR_CROSSINGS)
     except ModuleNotFoundError as error:
         if error.name != "nlopt":
             raise
@@ -137,6 +160,8 @@ def main():
             (row["distance"] for row in debug["curb_clearance"]), default=None),
         "initial_cost": debug["initial_cost"],
         "candidate_cost": debug["candidate_cost"] if isfinite(debug["candidate_cost"]) else None,
+        "guide_segments": debug["guide_segments"],
+        "dashed_repel_scales": debug["dashed_repel_scales"].tolist(),
         "guide_s_m": debug["guide_s"].tolist(),
         "lateral_offsets_m": debug["offsets"].tolist(),
         "path_xy": path.tolist() if path is not None else None,
@@ -148,8 +173,8 @@ def main():
         json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     save_plot(destination / "path.png", scene_id, guide, bev_lines, curbs, gt, path, debug)
     print(f"{scene_id}: {'accepted' if path is not None else 'rejected'} (solver status {debug['solver_status']})")
-    if debug["repair"]["attempted"]:
-        print(f"Crossing repair: {debug['repair']['outcome']}")
+    if debug["repair"].get("trigger"):
+        print(f"Hard-clearance recovery: {debug['repair']['outcome']}")
     if debug["error"]:
         print(debug["error"])
     print(f"Results: {destination}")

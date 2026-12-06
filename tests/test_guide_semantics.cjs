@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const S=require('../tools/scene_editor/guide_semantics.js');
+let rows=S.resize(null,100);
+rows=S.split(rows,0,20);rows=S.split(rows,1,60);
+rows[1].lane_type='split';rows[1].in_junction=true;
+assert.deepEqual(rows.map(r=>[r.start_s,r.end_s]),[[0,20],[20,60],[60,100]]);
+let moved=S.boundary(rows,0,30);
+assert.deepEqual(moved.map(r=>[r.start_s,r.end_s]),[[0,30],[30,60],[60,100]]);
+assert.throws(()=>S.boundary(rows,0,60));assert.throws(()=>S.boundary(rows,0,NaN));
+assert.throws(()=>S.split(rows,0,20));
+assert.deepEqual(S.resize(rows,120).map(r=>r.end_s),[20,60,120]);
+assert.deepEqual(S.resize(rows,50).map(r=>[r.start_s,r.end_s]),[[0,20],[20,50]]);
+assert.equal(S.resize(rows,50)[1].lane_type,'split');
+assert.deepEqual(S.resize(rows,20).map(r=>[r.start_s,r.end_s]),[[0,20]]);
+assert.deepEqual(S.merge(rows,0),[{start_s:0,end_s:60,lane_type:'normal',in_junction:false},rows[2]]);
+assert.deepEqual(S.slice([[0,0],[30,40],[90,40]],20,70),[[12,16],[30,40],[50,40]]);
+assert.deepEqual(rows.map(r=>r.end_s),[20,60,100],'Operations must not mutate history');
+console.log('PASS: Guide segmentation, resize, merge, invalid boundaries, arc-length highlight and immutable history');

@@ -1,6 +1,6 @@
 # BEV 场景编辑器
 
-人工存档 `outputs/scene_editor/20*/` 中的工程、输入、PNG 和 NPZ，以及 `gallery.html` 已配置为 Git 可跟踪。
+默认保存到项目根目录的 `scene_editor/20*/`（旧 `outputs/scene_editor/` 存档保留）。这些存档中的工程、输入、PNG 和 NPZ，以及 `gallery.html` 已配置为 Git 可跟踪。
 新增存档保存后仍需提交和推送才能换电脑同步；浏览器测试、服务日志/PID和其他实验输出保持忽略。
 
 在项目根目录启动，使用已有 torch310 环境，不需要安装前端依赖：
@@ -10,7 +10,7 @@ conda activate torch310
 python scene_editor.py --background --open
 ```
 
-界面地址：<http://127.0.0.1:8765>。可通过 `--port 8766` 改端口，`--output-dir outputs/my_editor_cases` 改保存位置。只监听本机。使用 `--background` 后，关闭终端和浏览器都不会停止服务；启动信息会显示 PID 和日志路径（`outputs/scene_editor/server_<时间>/`），需要停止时执行 `kill <PID>`。省略 `--background` 则在前台运行，Ctrl+C 停止。
+界面地址：<http://127.0.0.1:8765>。可通过 `--port 8766` 改端口，`--output-dir outputs/my_editor_cases` 改保存位置。只监听本机。使用 `--background` 后，关闭终端和浏览器都不会停止服务；启动信息会显示 PID 和日志路径（`scene_editor/server_<时间>/`），需要停止时执行 `kill <PID>`。省略 `--background` 则在前台运行，Ctrl+C 停止。
 若服务已经启动，直接打开地址即可，不必再次启动。
 
 ## 画线和修改形状
@@ -155,3 +155,18 @@ node tests/scene_editor_browser_smoke.cjs
 已实际用导出的JSON运行当前联合模型的 infer.py（CPU单样本），完整流程通过。
 
 后端新增功能需要重启编辑器服务后再刷新页面；顶部会提示后台版本过旧。刷新前可以“下载编辑草稿”备份，同地址的自动草稿也保留。
+
+
+## Guide 分段语义与显示
+
+选中 Guide 后，在右侧“Guide 分段语义”中分割区间、调整分界，选择 `lane_type=normal/split` 和 `in_junction=true/false`。
+区间从 Guide 起点沿曲线累计弧长，自动连续覆盖全长；导出 `input.json` 的 `guide_segments` 裁剪至前80m，工程保存完整长度。
+增加段继承原属性，删除分界保留前段属性；延长时末段跟随，缩短时裁掉末端并提示，可撤销。
+语义不进入原学习模型编码。NLopt 使用 split 区间调节虚线软惩罚；in_junction 仅作标注，实线与路沿的硬净距不变。
+
+画布与新保存的 PNG 使用同一配色：normal/非路口为橙色，split/非路口为紫色，normal/路口内为蓝色，split/路口内为红色。
+PNG 标注分界米数，图例列出实际出现的语义组合；超过模型80m范围的 Guide 使用较淡颜色。
+点击语义段自动启用“清爽查看”，隐藏控制点、采样点和测距标签；取消勾选即可恢复几何编辑。
+右侧“邻线距离”也可单独取消“显示画布测距”。
+
+默认输出目录现在为 `scene_editor/`，可通过 `--output-dir` 覆盖。旧服务需重启以切换默认目录，旧 PNG 不自动覆盖。

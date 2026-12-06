@@ -7,3 +7,5 @@
 #rotate-minus,#rotate-plus,#rotate-apply{white-space:nowrap;padding-left:6px;padding-right:6px}
 
 #centering .pair{display:grid;grid-template-columns:1fr 1fr;gap:5px}#centering button{white-space:nowrap;padding:7px 3px;font-size:12px}
+
+.guide-segment{border:1px solid #e2e7f0;border-radius:7px;padding:8px;margin-top:9px}.guide-segment.active{border-color:#bf83ba;background:#fcf7fc}.guide-segment label{font-size:11px;margin:6px 0}.guide-segment button{font-size:11px;padding:6px 3px}.guide-segment select,.guide-segment input{padding:6px}.guide-segment input[readonly]{background:#f5f6fa;color:#79869a}

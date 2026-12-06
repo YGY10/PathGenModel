@@ -26,7 +26,7 @@ arc length starting at zero and finite-difference headings are derived.
 
 Port baseline: litemap_lane_selector.cc, 2026-11-29. The first solve retains
 unsigned curb distance, zero crossing gradient, and zero-offset initialisation.
-An optional recovery searches for feasible initial offsets after a crossing fails.
+An optional recovery searches for feasible initial offsets after hard clearance fails.
 """
 
 # Finite-segment geometry is adapted from the Apollo-derived LineSegment2d in
@@ -64,15 +64,68 @@ class NloptConfig:
     smooth_weight: float = 3000.0
     lane_repel_distance: float = 1.75
     lane_repel_weight: float = 30.0
-    curb_repel_distance: float = 1.5
+    split_dashed_repel_scale: float = 0.0
+    split_transition_m: float = 3.0
+    half_vehicle_width: float = 1.0
+    curb_safety_margin: float = 0.5
     curb_repel_weight: float = 35.0
-    curb_margin: float = 1e-3
+    curb_margin: float = 1e-3  # Numerical buffer for all hard boundaries.
     curb_tolerance: float = 1e-5
     xtol_abs: float = 1e-5
     ftol_rel: float = 1e-5
     maxeval: int = 400
     record_history: bool = False  # objective evaluations, not SLSQP iterations
     joint_repair: bool = True  # Search a shared window after local repair misses multiple curbs.
+
+    def __post_init__(self):
+        if not math.isfinite(self.half_vehicle_width) or self.half_vehicle_width <= 0:
+            raise ValueError("half_vehicle_width must be finite and positive")
+        if not math.isfinite(self.curb_safety_margin) or self.curb_safety_margin < 0:
+            raise ValueError("curb_safety_margin must be finite and nonnegative")
+
+        if not math.isfinite(self.split_dashed_repel_scale) or not 0 <= self.split_dashed_repel_scale <= 1:
+            raise ValueError("split_dashed_repel_scale must be in [0, 1]")
+        if not math.isfinite(self.split_transition_m) or self.split_transition_m <= 0:
+            raise ValueError("split_transition_m must be finite and positive")
+
+    @property
+    def curb_repel_distance(self):
+        return self.half_vehicle_width + self.curb_safety_margin
+
+
+def _semantic_scales(segments, stations, config):
+    """Smoothly lower dashed-line repulsion around split intervals only."""
+    scales = np.ones(len(stations))
+    if segments is None:
+        return None, scales
+    if not isinstance(segments, (list, tuple)) or not 1 <= len(segments) <= 256:
+        raise ValueError("guide_segments must contain 1–256 continuous intervals")
+    rows, previous = [], None
+    for segment in segments:
+        if not isinstance(segment, dict):
+            raise ValueError("invalid guide_segments interval")
+        a, b = segment.get("start_s"), segment.get("end_s")
+        if (any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                for v in (a, b)) or b <= a or
+                (previous is not None and abs(a - previous) > 1e-6)):
+            raise ValueError("guide_segments must be finite, continuous and nonempty")
+        if segment.get("lane_type") not in ("normal", "split") or type(segment.get("in_junction")) is not bool:
+            raise ValueError("invalid guide_segments attributes")
+        rows.append(dict(start_s=float(a), end_s=float(b), lane_type=segment["lane_type"],
+                         in_junction=segment["in_junction"]))
+        previous = b
+    if rows[0]["start_s"] > float(stations[0]) + 1e-6 or rows[-1]["end_s"] < float(stations[-1]) - 1e-6:
+        raise ValueError("guide_segments must cover the sampled guide_s range")
+    for row in rows:
+        if row["lane_type"] != "split":
+            continue
+        # Full reduction inside; cubic smoothstep returns to normal outside
+        # over split_transition_m, with continuous first derivative at both ends.
+        distance = np.maximum(np.maximum(row["start_s"] - stations, stations - row["end_s"]), 0.)
+        t = np.clip(distance / config.split_transition_m, 0., 1.)
+        scale = config.split_dashed_repel_scale + (1 - config.split_dashed_repel_scale) * t*t*(3 - 2*t)
+        scales = np.minimum(scales, scale)
+    return rows, scales
 
 
 def _xy(points, name):
@@ -93,7 +146,7 @@ def _normalise_theta(theta):
     return np.float32(result - pi)
 
 
-def resample_guide_path(guide_path, config, guide_s=None, guide_yaw=None, *, anchor_zero=False):
+def resample_guide_path(guide_path, config, guide_s=None, guide_yaw=None):
     """ResampleGuidePath: interpolate supplied s/yaw, keep a short last interval.
 
     Only the XY-only input adapter derives s/yaw; the optimisation always uses
@@ -119,17 +172,9 @@ def resample_guide_path(guide_path, config, guide_s=None, guide_yaw=None, *, anc
     if not np.isfinite(step) or step <= 0 or end <= start:
         raise ValueError("invalid sampling step or guide range")
     stations, points, headings = [], [], []
-    if anchor_zero and start < 0 <= end:
-        # Build the recovery grid around the ego station. Splitting each side
-        # evenly avoids a tiny finite-difference interval next to s=0.
-        rear = math.ceil(-float(start) / float(step))
-        front = math.ceil(float(end) / float(step))
-        grid = np.r_[np.linspace(start, 0, rear + 1, dtype=np.float32)[:-1],
-                     np.linspace(0, end, front + 1, dtype=np.float32)]
-    else:
-        intervals = math.ceil((float(end) - float(start)) / float(step))
-        grid = (end if i == intervals else np.float32(min(float(start) + i * float(step), float(end)))
-                for i in range(intervals + 1))
+    intervals = math.ceil((float(end) - float(start)) / float(step))
+    grid = (end if i == intervals else np.float32(min(float(start) + i * float(step), float(end)))
+            for i in range(intervals + 1))
     for station in grid:
         index = max(0, int(np.searchsorted(s, station, side="left")))
         if s[index] > station:
@@ -287,8 +332,11 @@ def _traffic_lines(bev_lines, curbs):
                 points = value["points"]
                 line_id = str(value.get("id", f"{prefix}_{i}"))
                 line_type = int(value.get("ori_line_type", default_type))
+                solid = str(value.get("line_style", "")).lower() == "solid"
+                dashed = str(value.get("line_style", "")).lower() == "dashed"
             else:
                 points, line_id, line_type = value, f"{prefix}_{i}", default_type
+                solid = dashed = False
             if len(points) < 2 or not (line_type & (LANE_TYPE | ROAD_EDGE_MASK)):
                 continue
             xy = np.asarray(points, dtype=np.float32)
@@ -300,7 +348,8 @@ def _traffic_lines(bev_lines, curbs):
             if len(segments):
                 geometry = _SegmentGeometry.from_endpoints(segments[:, 0], segments[:, 1])
                 result.append(dict(id=line_id, type=line_type, segments=segments,
-                                   geometry=geometry, edge=bool(line_type & ROAD_EDGE_MASK)))
+                                   geometry=geometry, edge=bool(line_type & ROAD_EDGE_MASK),
+                                   hard=bool(line_type & ROAD_EDGE_MASK) or solid, dashed=dashed))
     return result
 
 
@@ -308,11 +357,14 @@ class GuidePathProblem:
     """Fixed geometry/cache plus the two callbacks; useful for breakpoints."""
 
     def __init__(self, guide_path, bev_lines, curbs, config=None, *, guide_s=None, guide_yaw=None,
-                 anchor_zero=False):
+                 guide_segments=None):
         self.config = config or NloptConfig()
         cfg = self.config
-        xy, s, yaw = resample_guide_path(guide_path, cfg, guide_s, guide_yaw, anchor_zero=anchor_zero)
+        xy, s, yaw = resample_guide_path(guide_path, cfg, guide_s, guide_yaw)
         self.guide, self.s, self.yaw = xy.astype(float), s, yaw
+        if guide_segments is not None and guide_s is None:
+            raise ValueError("guide_segments require explicit guide_s in the same station frame")
+        self.guide_segments, self.dashed_repel_scales = _semantic_scales(guide_segments, s.astype(float), cfg)
         self.normals = np.column_stack((-np.sin(yaw), np.cos(yaw))).astype(float)
         ds = np.diff(s.astype(float))
         self.station_weights = 0.5 * (np.r_[0, ds] + np.r_[ds, 0])
@@ -322,6 +374,8 @@ class GuidePathProblem:
             left, right = 2 / (ds[i - 1] * (ds[i - 1] + ds[i])), 2 / (ds[i] * (ds[i - 1] + ds[i]))
             self.second_coefficients[i] = [left, -(left + right), right]
         self.lines = _traffic_lines(bev_lines, curbs)
+        for line in self.lines:
+            line["clearance"] = cfg.curb_repel_distance if line["edge"] else cfg.half_vehicle_width
         self.active_segments = []
         self.curb_queries = []
         for i, point in enumerate(self.guide):
@@ -331,12 +385,14 @@ class GuidePathProblem:
                 indices = np.flatnonzero(_point_distance(point, line["geometry"])[0] <=
                                          cfg.max_lateral_offset + radius + 1e-6)
                 active_lines.append(indices)
-                if line["edge"]:
+                if line["hard"]:
+                    indices = np.flatnonzero(_point_distance(point, line["geometry"])[0] <=
+                                             cfg.max_lateral_offset + line["clearance"] + cfg.curb_margin + 1e-6)
                     if len(indices):
                         self.curb_queries.append((i, i, j, indices))
                     if i > 0:
                         midpoint = 0.5 * (self.guide[i - 1] + point)
-                        radius = (cfg.max_lateral_offset + cfg.curb_repel_distance + cfg.curb_margin +
+                        radius = (cfg.max_lateral_offset + line["clearance"] + cfg.curb_margin +
                                   0.5 * np.linalg.norm(point - self.guide[i - 1]))
                         edge_indices = np.flatnonzero(_point_distance(midpoint, line["geometry"])[0] <= radius)
                         if len(edge_indices):
@@ -376,6 +432,8 @@ class GuidePathProblem:
                 distance, distance_gradient, _ = _nearest(points[i], line["geometry"][indices])
                 radius = cfg.curb_repel_distance if line["edge"] else cfg.lane_repel_distance
                 repel_weight = cfg.curb_repel_weight if line["edge"] else cfg.lane_repel_weight
+                if line["dashed"] and not line["hard"]:
+                    repel_weight *= self.dashed_repel_scales[i]
                 violation = radius - distance
                 if violation > 0:
                     costs[i, 3] += repel_weight * weight * violation * violation
@@ -399,8 +457,8 @@ class GuidePathProblem:
         points = self.positions(offsets, output_float=output_float).astype(float)
         values = np.empty(len(self.curb_queries))
         gradient = np.zeros((len(values), len(self.s))) if jacobian else None
-        for k, (first, last, _, distance, ratio, direction) in enumerate(self._curb_distances(points)):
-            values[k] = self.config.curb_repel_distance + self.config.curb_margin - distance
+        for k, (first, last, line, distance, ratio, direction) in enumerate(self._curb_distances(points)):
+            values[k] = self.lines[line]["clearance"] + self.config.curb_margin - distance
             if jacobian:
                 gradient[k, first] -= (1 - ratio) * np.dot(direction, self.normals[first])
                 gradient[k, last] -= ratio * np.dot(direction, self.normals[last])
@@ -412,7 +470,8 @@ class GuidePathProblem:
         for first, last, line, distance, _, _ in self._curb_distances(points):
             rows.append(dict(first=first, last=last, first_s=float(self.s[first]), last_s=float(self.s[last]),
                              line_id=self.lines[line]["id"], line_type=self.lines[line]["type"],
-                             distance=distance, violation=max(0.0, self.config.curb_repel_distance - distance)))
+                             distance=distance, required_clearance_m=self.lines[line]["clearance"],
+                             violation=max(0.0, self.lines[line]["clearance"] - distance)))
         return rows
 
 
@@ -479,7 +538,7 @@ def _solve(problem, offsets, fixed_prefix=0, *, fixed_mask=None):
         clearance = problem.clearance_diagnostics(offsets)
         max_violation = max((row["violation"] for row in clearance), default=0.0)
         if max_violation > 0:
-            raise RuntimeError("curb clearance constraint violated")
+            raise RuntimeError("hard boundary clearance constraint violated")
         status, accepted = raw_status, True
     except Exception as exception:
         raw_status = optimizer.last_optimize_result()
@@ -497,12 +556,14 @@ def _solve(problem, offsets, fixed_prefix=0, *, fixed_mask=None):
         candidate_cost=candidate_cost, solve_ms=solve_ms,
         total_ms=(perf_counter() - begin) * 1000, nlopt_version=nlopt.__version__,
         sampled_guide=problem.guide.copy(), guide_s=problem.s.copy(), guide_yaw=problem.yaw.copy(),
+        guide_segments=problem.guide_segments, dashed_repel_scales=problem.dashed_repel_scales.copy(),
         offsets=offsets.copy(), candidate_xy=problem.positions(offsets, output_float=True),
         gradient=gradient, point_costs=point_costs,
         cost_term_names=("guide", "slope", "smooth", "repel"),
         initial_curb_clearance=initial_clearance,
         curb_clearance=problem.clearance_diagnostics(offsets), max_curb_violation=max_violation,
-        curb_constraints=len(problem.curb_queries), history=history, config=asdict(cfg),
+        curb_constraints=len(problem.curb_queries), history=history,
+        config={**asdict(cfg), "curb_repel_distance": cfg.curb_repel_distance},
     )
     return (diagnostics["candidate_xy"].copy() if accepted else None), diagnostics
 
@@ -595,7 +656,7 @@ def _clear_link_mask(starts, ends, curb, clearance):
     return ~np.any(blocked, axis=1)
 
 
-def _joint_layers(problem, first, last, grid, point_queries, link_queries, clearance, fixed):
+def _joint_layers(problem, first, last, grid, point_queries, link_queries, fixed):
     """Connect local normal-offset options while keeping the unchanged entry and exit."""
     guide = problem.guide
     options = []
@@ -606,7 +667,7 @@ def _joint_layers(problem, first, last, grid, point_queries, link_queries, clear
         offsets = np.zeros(1) if fixed[i] or outside_window else grid
         xy = (guide[i] + offsets[:, None] * problem.normals[i]).astype(np.float32).astype(float)
         safe = np.ones(len(offsets), dtype=bool)
-        for curb in point_queries[i]:
+        for curb, clearance in point_queries[i]:
             safe &= np.all(_point_distance(xy[:, None, :], curb)[0] >= clearance, axis=1)
         offsets, xy = offsets[safe], xy[safe]
         if not len(xy):
@@ -618,7 +679,7 @@ def _joint_layers(problem, first, last, grid, point_queries, link_queries, clear
         # Each row contains the destinations reachable from one previous offset.
         links = np.ones((len(previous_xy), len(xy)), dtype=bool)
         checked_links += links.size
-        for curb in link_queries[i - 1]:
+        for curb, clearance in link_queries[i - 1]:
             sources, destinations = np.nonzero(links)
             # Bound temporary memory for dense perception polylines.
             batch_size = max(1, 16384 // len(curb.start))
@@ -669,8 +730,8 @@ def _joint_offsets(options, connections, station_steps, cfg, alternative=None):
 def _joint_repair_candidates(problem, initial, crossings, fixed):
     """Search connected offsets for all conflicting curbs in one local window."""
     cfg = problem.config
-    clearance = cfg.curb_repel_distance + cfg.curb_margin
-    violated = [row for row in initial if row["distance"] < clearance]
+    violated = [row for row in initial
+                if row["distance"] < row["required_clearance_m"] + cfg.curb_margin]
     earliest = min(row["first"] for row in violated)
     anchors_before = np.flatnonzero(fixed[:earliest + 1])
     first = max(0, earliest - 4, int(anchors_before[-1]) if len(anchors_before) else 0)
@@ -682,14 +743,15 @@ def _joint_repair_candidates(problem, initial, crossings, fixed):
     for a, b, line, indices in problem.curb_queries:
         if first <= a <= b <= last:
             queries = point_queries if a == b else link_queries
-            queries[a].append(problem.lines[line]["geometry"][indices])
+            queries[a].append((problem.lines[line]["geometry"][indices],
+                               problem.lines[line]["clearance"] + cfg.curb_margin))
     station_steps = np.diff(problem.s[first:last + 1].astype(float))
     limit = cfg.max_lateral_offset
     for divisions in (16, 32, 80):
         grid = np.linspace(-limit, limit, 2 * divisions + 1)
         grid[divisions] = 0
         repair["grid_steps_m"].append(limit / divisions)
-        options, links, checked = _joint_layers(problem, first, last, grid, point_queries, link_queries, clearance, fixed)
+        options, links, checked = _joint_layers(problem, first, last, grid, point_queries, link_queries, fixed)
         repair["candidate_links_checked"] += checked
         if options is None:
             continue
@@ -736,50 +798,35 @@ def _refine_repair_seeds(problem, seeds, baseline, repair, fixed, seed_source):
     return best_path, best_debug
 
 
-def _recover_crossing(problem, baseline, *, resampled_at_ego=False):
+def _has_clearance_violation(rows, config):
+    return any(row["distance"] < row["required_clearance_m"] + config.curb_margin - config.curb_tolerance
+               for row in rows)
+
+
+def _recover_crossing(problem, baseline):
     base_clearance = baseline["initial_curb_clearance"]
-    repair = dict(attempted=False, outcome="no_initial_crossing", candidates_checked=0,
+    repair = dict(attempted=False, outcome="no_initial_clearance_violation", candidates_checked=0,
                   feasible_candidates=0, attempts=[])
-    if not any(row["distance"] == 0 for row in base_clearance):
-        return None, baseline, repair
-
     cfg = problem.config
-    anchor = int(np.searchsorted(problem.s, 0))
-    if anchor == len(problem.s):
-        repair["outcome"] = "no_ego_station"
+    if not _has_clearance_violation(base_clearance, cfg):
         return None, baseline, repair
-    anchor_point = problem.guide[anchor]
-    entry_clearance = min(
-        (segment_to_traffic_line_distance(np.zeros(2), anchor_point, line["segments"])[0]
-         for line in problem.lines if line["edge"]), default=math.inf)
-    repair.update(ego_anchor_index=anchor, ego_anchor_s_m=float(problem.s[anchor]),
-                  resampled_at_ego=resampled_at_ego,
-                  ego_entry_clearance_m=entry_clearance if math.isfinite(entry_clearance) else None)
-    if entry_clearance < cfg.curb_repel_distance:
-        repair["outcome"] = "no_clear_ego_entry"
-        return None, baseline, repair
-
+    repair["trigger"] = "initial_crossing" if any(row["distance"] == 0 for row in base_clearance) else "initial_clearance_violation"
     zero = np.zeros(len(problem.s))
-    initial = problem.clearance_diagnostics(zero) if resampled_at_ego else base_clearance
-    threshold = cfg.curb_repel_distance + cfg.curb_margin
-    violated = [row for row in initial if row["distance"] < threshold]
+    initial = base_clearance
+    def violates(row, tolerance=0.0):
+        return row["distance"] < row["required_clearance_m"] + cfg.curb_margin - tolerance
+    violated = [row for row in initial if violates(row)]
     crossings = [row for row in initial if row["distance"] == 0]
     if not crossings and violated:
-        # A new sampling grid can remove the exact crossing but leave a clearance violation.
+        # Near-boundary failures also need a bypass hypothesis without a crossing.
         crossings = [min(violated, key=lambda row: row["distance"])]
-    front_earliest = min((row["first_s"] for row in violated if row["first"] >= anchor), default=math.inf)
-    fixed = (problem.s >= problem.s[anchor]) & (problem.s < front_earliest - 4 * cfg.sample_step)
-    rear_needs_repair = any(row["first"] < anchor for row in violated)
-    if not rear_needs_repair:
-        fixed[:anchor] = True
-    fixed[anchor] = True
-    free = np.flatnonzero(~fixed)
-    repair.update(attempted=True, fixed_prefix_points=int(free[0]) if len(free) else len(fixed),
-                  fixed_station_indices=np.flatnonzero(fixed).tolist(),
-                  rear_policy=("repair" if rear_needs_repair else "preserved") if anchor else "absent")
+    # Optimise the Guide itself: every station, including both endpoints,
+    # is free. s=0 has no special relationship to the ego origin.
+    fixed = np.zeros(len(problem.s), dtype=bool)
+    repair.update(attempted=True, fixed_prefix_points=0, fixed_station_indices=[])
 
     started = perf_counter()
-    if all(row["distance"] >= threshold - cfg.curb_tolerance for row in initial):
+    if all(not violates(row, cfg.curb_tolerance) for row in initial):
         seeds, checked, feasible = [zero], 0, 1
     else:
         seeds, checked, feasible = _repair_candidates(problem, initial, crossings, fixed)
@@ -788,10 +835,10 @@ def _recover_crossing(problem, baseline, *, resampled_at_ego=False):
     best_path, best_debug = _refine_repair_seeds(problem, seeds, baseline, repair, fixed, "local")
 
     # Distinct input fragments can have identical IDs, so count unique line indices.
-    violating_curbs = {query[2] for query, row in zip(problem.curb_queries, initial) if row["distance"] < threshold}
-    if best_path is None and cfg.joint_repair and len(violating_curbs) >= 2:
-        # A locally feasible seed can still fail continuous refinement. Try the
-        # joint search after all local attempts have failed final validation.
+    violating_curbs = {query[2] for query, row in zip(problem.curb_queries, initial) if violates(row)}
+    if best_path is None and cfg.joint_repair and violating_curbs:
+        # Also use the existing grid search when local bumps miss a narrow
+        # feasible corridor, even if only one boundary initially violates clearance.
         joint_start = perf_counter()
         seeds, repair["joint"] = _joint_repair_candidates(problem, initial, crossings, fixed)
         repair["joint"]["search_ms"] = (perf_counter() - joint_start) * 1000
@@ -803,13 +850,13 @@ def _recover_crossing(problem, baseline, *, resampled_at_ego=False):
     if best_path is not None:
         repair["outcome"] = "recovered"
         best_debug.update(initial_curb_clearance=initial,
-                          initial_cost=problem.objective(zero)[0] if resampled_at_ego else baseline["initial_cost"])
+                          initial_cost=baseline["initial_cost"])
     return best_path, best_debug, repair
 
 
 def rebuild_guide_path_by_nlopt(
         guide_path, bev_lines=(), curbs=(), *, guide_s=None, guide_yaw=None, config=None,
-        repair_crossings=True):
+        repair_crossings=True, guide_segments=None):
     """Return (optimised_xy_or_None, diagnostics), without modifying any input.
 
     guide_path is N x 2 XY in the ego frame. bev_lines/curbs are lists of
@@ -817,29 +864,31 @@ def rebuild_guide_path_by_nlopt(
     They correspond to C++ valid_lines AFTER FilterVisionLines. Optional
     guide_s/guide_yaw preserve the original C++ Guide fields.
 
-    Recovery runs only after a failed zero-start solve with an initial crossing.
-    For signed guide_s, s=0 must identify the ego projection on the Guide.
-    Recovery fixes that station (or the first point for forward-only input),
-    requires a clear connection to ego, and validates the full path. A clear
-    rear portion stays fixed. NloptConfig(joint_repair=False) uses the local
+    Optional guide_segments use the SAME station frame as explicit guide_s.
+    Split intervals lower only dashed-line soft repulsion, with smooth transitions;
+    in_junction is retained for diagnostics and does not change optimisation.
+
+    Recovery runs after a failed zero-start solve with insufficient initial hard clearance
+    (including crossings).
+    All Guide stations remain free, including endpoints. There is no ego
+    connection check, fixed ego anchor, or special resampling at s=0.
+    Solid lane markings (line_style="solid") share hard-boundary recovery
+    with curbs. Their clearance is half_vehicle_width; curbs add
+    curb_safety_margin. Missing styles retain the previous soft-only behavior.
+    NloptConfig(joint_repair=False) uses the local
     recovery alone. Pass repair_crossings=False for the original single-start
     branch. Failure returns None and diagnostics.
     """
     begin = perf_counter()
-    # A recovery grid centered at ego can build a second cache from the same inputs.
     bev_lines, curbs = tuple(bev_lines), tuple(curbs)
-    problem = GuidePathProblem(guide_path, bev_lines, curbs, config, guide_s=guide_s, guide_yaw=guide_yaw)
+    problem = GuidePathProblem(guide_path, bev_lines, curbs, config, guide_s=guide_s, guide_yaw=guide_yaw,
+                               guide_segments=guide_segments)
     path, baseline = _solve(problem, np.zeros(len(problem.s)))
     debug = baseline
     repair = dict(attempted=False, outcome="baseline_accepted" if path is not None else "disabled",
                   candidates_checked=0, feasible_candidates=0, attempts=[])
     if repair_crossings and path is None:
-        need_anchor_sample = (problem.s[0] < 0 < problem.s[-1] and not np.any(problem.s == 0)
-                              and any(row["distance"] == 0 for row in baseline["initial_curb_clearance"]))
-        if need_anchor_sample:
-            problem = GuidePathProblem(guide_path, bev_lines, curbs, config, guide_s=guide_s, guide_yaw=guide_yaw,
-                                       anchor_zero=True)
-        path, debug, repair = _recover_crossing(problem, baseline, resampled_at_ego=need_anchor_sample)
+        path, debug, repair = _recover_crossing(problem, baseline)
     repair["baseline"] = {key: baseline[key] for key in ("accepted", "solver_status", "error", "evaluations", "solve_ms")}
     debug.update(total_ms=(perf_counter() - begin) * 1000, repair=repair,
                  guide_frame_source="provided" if guide_s is not None and guide_yaw is not None else "partly_or_fully_derived")

@@ -27,3 +27,6 @@ outputs/scene_editor/20*/*
 .publish_staging/
 research_artifacts/*.tar.gz
 *.log
+
+# Keep local scene editor service state out of Git.
+/scene_editor/server_*/

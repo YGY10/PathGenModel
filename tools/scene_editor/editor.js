@@ -9,11 +9,11 @@ const empty=()=>({version:1,name:'custom_scene',navigation:'straight',entities:[
 let project=empty(), selected=null, undo=[], redo=[], draft=null, drag=null, space=false, sampled=null, lastSave=null, dirty=0;
 let camera={x:-50,y:-95,w:100,h:110};
 let toastTimer,localTimer,measurementProbe=null;
-let rotationEntity=null,centerPreview=null;
+let rotationEntity=null,centerPreview=null,selectedGuideSegment=0;
 function toast(message,error=false){$('toast').textContent=message;$('toast').classList.toggle('error',error);$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,error?7000:3500);}
 function current(){return project.entities.find(e=>e.id===selected);}
 function remember(){undo.push(clone(project));if(undo.length>100)undo.shift();redo=[];}
-function changed(){centerPreview=null;dirty++;sampled=null;lastSave=null;$('result').hidden=true;clearTimeout(localTimer);localTimer=setTimeout(()=>{try{localStorage.setItem('pathgen_scene_editor_v1',JSON.stringify(project));}catch(e){/* Storage can be disabled; file saves still work. */}},300);}
+function changed(){syncGuideSegments(true);centerPreview=null;dirty++;sampled=null;lastSave=null;$('result').hidden=true;clearTimeout(localTimer);localTimer=setTimeout(()=>{try{localStorage.setItem('pathgen_scene_editor_v1',JSON.stringify(project));}catch(e){/* Storage can be disabled; file saves still work. */}},300);}
 function undoAction(){if(!undo.length)return;redo.push(clone(project));project=undo.pop();if(!current())selected=null;draft=null;changed();render();}
 function redoAction(){if(!redo.length)return;undo.push(clone(project));project=redo.pop();if(!current())selected=null;changed();render();}
 function geometry(e){
@@ -67,8 +67,10 @@ function renderMeasurementOptions(){
  const options='<option value="">自动：最近的线</option>'+measurementCandidates().map(v=>`<option value="${escape(v.id)}">${escape(v.id)} · ${names[v.kind]}</option>`).join('');
  if(target.innerHTML!==options){target.innerHTML=options;target.value=[...target.options].some(o=>o.value===previous)?previous:'';}
 }
+function guideFocus(){return current()?.kind==='guide'&&$('guide-focus').checked;}
 function renderMeasurement(){
  const e=current(),layer=$('measurement'),info=$('distance-info');layer.innerHTML='';renderMeasurementOptions();
+ if(guideFocus()||!$('show-measurement').checked){info.textContent='画布测距已隐藏；取消清爽查看并勾选显示测距可恢复。';return;}
  if(!e||!['guide','gt','line','curb'].includes(e.kind)){info.textContent='选择 Guide、车道线或路沿进行测量';return;}
  const points=geometry(e),probe=measurementProbe||points[Math.floor(points.length/2)],target=$('measure-target').value;
  const candidates=measurementCandidates().filter(v=>!target||v.id===target).map(v=>({id:v.id,points:geometry(v)}));
@@ -79,6 +81,8 @@ function renderMeasurement(){
  const halo=target?`<path d="${path(candidates[0].points)}" fill="none" stroke="#159182" stroke-width="6" opacity=".25" vector-effect="non-scaling-stroke"/>`:'';
  layer.innerHTML=halo+`<path d="${path([m.anchor,m.point])}" class="dimension"/><circle cx="${-m.anchor[1]}" cy="${-m.anchor[0]}" r="${3*u}" fill="#159182"/><circle cx="${-m.point[1]}" cy="${-m.point[0]}" r="${3*u}" fill="#159182"/><text x="${x+6*u}" y="${y-7*u}" font-size="${12*u}" class="dimension-label">${escape(m.id)} · ${m.distance.toFixed(2)} m</text>`;
 }
+$('show-measurement').onchange=renderMeasurement;
+$('guide-focus').onchange=renderCanvas;
 $('measure-kind').onchange=renderMeasurement;$('measure-target').onchange=renderMeasurement;
 function renderCenterOptions(){
  const e=current();$('centering').hidden=e?.kind!=='gt';$('center-restore').disabled=!e?.original_handdrawn;
@@ -145,18 +149,30 @@ function renderCanvas(){
  for(const e of project.entities){const p=geometry(e),closed=['stop','cross'].includes(e.kind),d=path(p,closed),col=e.kind==='line'&&e.color==='yellow'?'#c8a516':colors[e.kind];
   const dash=e.kind==='guide'?'7 5':e.kind==='line'&&e.line_style==='dashed'?'6 5':'';
   if(e.id===selected)out+=`<path d="${d}" fill="${closed?col+'18':'none'}" stroke="${col}" stroke-width="8" opacity=".13" vector-effect="non-scaling-stroke"/>`;
+  if(e.kind==='guide'){
+   for(const row of GuideSemantics.resize(e.guide_segments,length(p)))out+=`<path d="${path(GuideSemantics.slice(p,row.start_s,row.end_s))}" class="path" stroke="${GuideSemantics.color(row)}" stroke-dasharray="7 5"/>`;
+   out+=`<path d="${d}" class="hit" data-entity="${escape(e.id)}"/>`;
+  }else{
   out+=`<path d="${d}" class="path" stroke="${col}" ${dash?`stroke-dasharray="${dash}"`:''} style="${closed?'fill:'+col+'18;':''}"/><path d="${d}" class="hit" data-entity="${escape(e.id)}"/>`;
+  }
  }
  out+=`<path d="M0,${-7*u} L${-5*u},${5*u} L${5*u},${5*u} Z" fill="#253951"/><text x="${8*u}" y="${4*u}" font-size="${10*u}" fill="#73849c">自车 (0, 0)</text>`;$('scene').innerHTML=out;
- let handles='';const e=current();if(e){if(e.mode==='bezier')handles+=`<path d="${path(e.points.slice(0,2))} ${path(e.points.slice(2))}" class="control-line"/>`;
+ let handles='';const e=current();if(e&&!guideFocus()){if(e.mode==='bezier')handles+=`<path d="${path(e.points.slice(0,2))} ${path(e.points.slice(2))}" class="control-line"/>`;
   e.points.forEach((p,i)=>{const c=e.mode==='bezier'&&(i===1||i===2);handles+=`<circle class="handle" data-node="${i}" cx="${-p[1]}" cy="${-p[0]}" r="${(c?5:6)*u}" fill="${c?'#fff':colors[e.kind]}" stroke="${colors[e.kind]}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;});}
  $('handles').innerHTML=handles;
  let draw='';if(draft){const p=[...draft.points,...(draft.hover?[draft.hover]:[])];if(p.length>1){if(draft.mode==='rectangle'){const [a,b]=[p[0],p.at(-1)];draw=`<path d="${path([a,[b[0],a[1]],b,[a[0],b[1]]],true)}" fill="#577dec12" stroke="#6285d3" stroke-dasharray="5 4" stroke-width="1" vector-effect="non-scaling-stroke"/>`;}else draw=`<path d="${path(p)}" fill="none" stroke="${colors[draft.kind]}" stroke-dasharray="5 4" stroke-width="2" vector-effect="non-scaling-stroke"/>`;}
   draft.points.forEach(p=>draw+=`<circle cx="${-p[1]}" cy="${-p[0]}" r="${4*u}" fill="${colors[draft.kind]}"/>`);}
  if(centerPreview&&current()?.id===centerPreview.id){draw+=`<path d="${path(centerPreview.result.reference)}" fill="none" stroke="#18a5b1" stroke-width="2" vector-effect="non-scaling-stroke"/><path d="${path(centerPreview.result.points)}" fill="none" stroke="#b744ae" stroke-dasharray="6 4" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;}
+ const guideEntity=current();
+ if(guideEntity?.kind==='guide'){
+  const points=geometry(guideEntity),rows=GuideSemantics.resize(guideEntity.guide_segments,length(points));
+  const active=rows[Math.min(selectedGuideSegment,rows.length-1)];
+  if(active){draw+=`<path data-guide-highlight="true" d="${path(GuideSemantics.slice(points,active.start_s,active.end_s))}" fill="none" stroke="${GuideSemantics.color(active)}" opacity=".8" stroke-width="5" vector-effect="non-scaling-stroke" pointer-events="none"/>`;}
+  rows.slice(0,-1).forEach(row=>{const p=GuideSemantics.slice(points,row.end_s,row.end_s)[0];draw+=`<circle cx="${-p[1]}" cy="${-p[0]}" r="${4*u}" fill="#b744ae" pointer-events="none"/><text x="${-p[1]+7*u}" y="${-p[0]}" font-size="${11*u}" fill="#853880" pointer-events="none">${row.end_s.toFixed(1)} m</text>`;});
+ }
  $('center-apply').disabled=!centerPreview||current()?.id!==centerPreview.id;
  $('drawing').innerHTML=draw;
- let samples='';if(sampled){for(const p of sampled.guide)samples+=`<circle cx="${-p[1]}" cy="${-p[0]}" r="${2.2*u}" fill="#d18400"/>`;for(const p of sampled.gt||[])samples+=`<circle cx="${-p[1]}" cy="${-p[0]}" r="${2.2*u}" fill="#16975d"/>`;for(const e of sampled.lines)for(const p of e.points)samples+=`<circle cx="${-p[1]}" cy="${-p[0]}" r="${1.8*u}" fill="#315fea"/>`;}$('samples').innerHTML=samples;
+ let samples='';if(sampled&&!guideFocus()){for(const p of sampled.guide)samples+=`<circle cx="${-p[1]}" cy="${-p[0]}" r="${2.2*u}" fill="#d18400"/>`;for(const p of sampled.gt||[])samples+=`<circle cx="${-p[1]}" cy="${-p[0]}" r="${2.2*u}" fill="#16975d"/>`;for(const e of sampled.lines)for(const p of e.points)samples+=`<circle cx="${-p[1]}" cy="${-p[0]}" r="${1.8*u}" fill="#315fea"/>`;}$('samples').innerHTML=samples;
  renderMeasurement();svg.classList.toggle('drawing',!!draft);svg.classList.toggle('panning',!!drag&&drag.mode==='pan');
  $('canvas-tip').textContent=draft?(draft.points.length===0?'点击起点':draft.mode==='polyline'?'继续点击添加节点，Enter /「完成绘制」结束':'点击终点；创建后拖动控制点调整形状'):'选择 / 拖动控制点 · 空格拖动画布 · 滚轮缩放';
  $('zoom-label').textContent=`网格 ${camera.h>180?20:camera.h>65?10:camera.h>25?5:1} m`;
@@ -164,7 +180,7 @@ function renderCanvas(){
  $('guide-status').textContent=guide?`Guide ${glen.toFixed(2)} m · ${glen>=80-1e-6?'可导出 81 点':'需延长至 ≥80 m'}`:'尚未绘制 Guide';const gt=project.entities.find(e=>e.kind==='gt');$('gt-status').textContent=gt?`GT ${length(geometry(gt)).toFixed(2)} m · ${Math.hypot(...gt.points[0])>1e-6?'起点需为 (0,0)':length(geometry(gt))<80-1e-6?'需延长至 ≥80 m':'可导出 81 点'}`:'GT 可选 · 仅作标签';$('guide-status').className=guide?(glen>=80-1e-6?'good':'bad'):'';
 }
 function renderProperties(){
- renderCenterOptions();const e=current();$('properties').hidden=!e;$('no-selection').hidden=!!e;if(!e)return;
+ renderCenterOptions();renderGuideSegments();const e=current();$('properties').hidden=!e;$('no-selection').hidden=!!e;if(!e)return;
  if(rotationEntity!==e.id){rotationEntity=e.id;$('rotate-pivot').value=['guide','gt'].includes(e.kind)?'start':'center';$('rotate-angle').value='0';}
  $('prop-id').value=e.id;$('semantics').hidden=['guide','gt'].includes(e.kind);$('line-attrs').hidden=e.kind!=='line';$('confidence').value=e.confidence??1;$('confidence-label').textContent=Number(e.confidence??1).toFixed(2);$('color').value=e.color||'unknown';$('style').value=e.line_style||'unknown';$('prop-kind').textContent=names[e.kind];$('prop-length').textContent=length(geometry(e)).toFixed(2)+' m';
  $('control-help').textContent=e.mode==='bezier'?'实心点是端点，空心点控制曲线形状；两种点都可拖动或输入坐标。':'拖动节点调整形状；折线双击线段可插入节点。';
@@ -176,6 +192,47 @@ function render(){
  $('entities').innerHTML=project.entities.map(e=>`<button class="entity ${e.id===selected?'selected':''}" data-select="${escape(e.id)}"><span class="swatch" style="background:${colors[e.kind]}"></span><span class="name">${escape(e.id)}</span><small>${e.kind==='guide'?'Guide':e.kind}</small></button>`).join('');
  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;renderProperties();renderCanvas();
 }
+function syncGuideSegments(notify=false){
+ for(const e of project.entities.filter(e=>e.kind==='guide')){
+  const total=length(geometry(e)),old=e.guide_segments;
+  e.guide_segments=GuideSemantics.resize(old,total);
+  if(notify&&old?.length&&total<old.at(-1).end_s-1e-6)
+   toast(`Guide 已缩短至 ${total.toFixed(2)} m，末端语义已裁剪（移除 ${old.length-e.guide_segments.length} 段），可撤销。`);
+ }
+}
+function renderGuideSegments(){
+ const e=current();$('guide-semantics').hidden=e?.kind!=='guide';if(e?.kind!=='guide')return;
+ const rows=GuideSemantics.resize(e.guide_segments,length(geometry(e)));
+ selectedGuideSegment=Math.max(0,Math.min(selectedGuideSegment,rows.length-1));
+ $('guide-segment-rows').innerHTML=rows.map((row,i)=>`<div class="guide-segment ${i===selectedGuideSegment?'active':''}">
+ <button data-guide-select="${i}" class="wide">第 ${i+1} 段 · ${row.start_s.toFixed(2)}–${row.end_s.toFixed(2)} m</button>
+ <label>终点 m${i===rows.length-1?`<input value="${row.end_s.toFixed(2)}（自动）" readonly>`:`<input type="number" step=".1" value="${Number(row.end_s.toFixed(6))}" data-guide-end="${i}">`}</label>
+ <div class="coords"><label>lane type<select data-guide-lane="${i}"><option value="normal" ${row.lane_type==='normal'?'selected':''}>normal</option><option value="split" ${row.lane_type==='split'?'selected':''}>split</option></select></label>
+ <label>in junction<select data-guide-junction="${i}"><option value="false" ${!row.in_junction?'selected':''}>false</option><option value="true" ${row.in_junction?'selected':''}>true</option></select></label></div>
+ ${i<rows.length-1?`<button data-guide-merge="${i}">删除后方分界（保留本段属性）</button>`:''}</div>`).join('');
+ const row=rows[selectedGuideSegment];$('guide-split-at').value=Number(((row.start_s+row.end_s)/2).toFixed(6));
+ $('guide-split').disabled=rows.length>=256||row.end_s<=row.start_s;
+}
+$('guide-segment-rows').addEventListener('click',event=>{
+ const select=event.target.closest('[data-guide-select]'),merge=event.target.closest('[data-guide-merge]');
+ if(select){$('guide-focus').checked=true;selectedGuideSegment=Number(select.dataset.guideSelect);renderProperties();renderCanvas();}
+ if(merge){const e=current(),index=Number(merge.dataset.guideMerge);remember();e.guide_segments=GuideSemantics.merge(e.guide_segments,index);selectedGuideSegment=index;changed();render();}
+});
+$('guide-segment-rows').addEventListener('change',event=>{
+ const input=event.target,e=current();if(e?.kind!=='guide')return;
+ try{
+  let next=clone(e.guide_segments),index;
+  if(input.dataset.guideEnd!==undefined){index=Number(input.dataset.guideEnd);next=GuideSemantics.boundary(next,index,input.value.trim()?Number(input.value):NaN);}
+  else if(input.dataset.guideLane!==undefined){index=Number(input.dataset.guideLane);next[index].lane_type=input.value;}
+  else if(input.dataset.guideJunction!==undefined){index=Number(input.dataset.guideJunction);next[index].in_junction=input.value==='true';}
+  else return;
+  remember();e.guide_segments=next;selectedGuideSegment=index;changed();render();
+ }catch(error){toast(error.message,true);renderProperties();}
+});
+$('guide-split').onclick=()=>{const e=current();if(e?.kind!=='guide')return;try{
+ const next=GuideSemantics.split(e.guide_segments,selectedGuideSegment,$('guide-split-at').value.trim()?Number($('guide-split-at').value):NaN);
+ remember();e.guide_segments=next;selectedGuideSegment++;changed();render();
+ }catch(error){toast(error.message,true);}};
 function moveNode(e,index,p){const old=e.points[index],dx=p[0]-old[0],dy=p[1]-old[1];e.points[index]=p;if(e.mode==='bezier'&&(index===0||index===3)){const j=index===0?1:2;e.points[j]=[e.points[j][0]+dx,e.points[j][1]+dy];}}
 svg.addEventListener('pointerdown',event=>{
  if(event.button===1||space){drag={mode:'pan',x:event.clientX,y:event.clientY};svg.setPointerCapture(event.pointerId);event.preventDefault();renderCanvas();return;}
@@ -212,7 +269,7 @@ $('guide-to-gt').onclick=()=>{
  if(project.entities.some(e=>e.kind==='gt')){toast('已有 GT，请选中编辑或先删除。',true);return;}
  const guide=project.entities.find(e=>e.kind==='guide');if(!guide){toast('请先绘制 Guide',true);return;}
  if(project.entities.length>=256){toast('最多支持256个元素',true);return;}
- remember();const gt=clone(guide);gt.id=newId('gt');gt.kind='gt';moveNode(gt,0,[0,0]);project.entities.push(gt);selected=gt.id;changed();render();
+ remember();const gt=clone(guide);gt.id=newId('gt');gt.kind='gt';delete gt.guide_segments;moveNode(gt,0,[0,0]);project.entities.push(gt);selected=gt.id;changed();render();
 };
 function translateSelected(key,shift=false,alt=false,record=true){
  const e=current();if(!e||draft||drag)return false;
@@ -231,7 +288,7 @@ function persistDraft(){try{localStorage.setItem('pathgen_scene_editor_v1',JSON.
 window.addEventListener('pagehide',persistDraft);
 function download(value,name){const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)+'\n'],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function connection(online){$('connection').textContent=online?'本地服务已连接':'服务已断开 · 可下载草稿';$('connection').classList.toggle('offline',!online);}
-async function checkConnection(){try{const r=await fetch('/api/health',{cache:'no-store',signal:AbortSignal.timeout(3000)});const data=await r.json();connection(r.ok&&data.ok===true);if(r.ok&&data.ok&&data.editor_version!==6){$('connection').textContent='后台版本较旧 · 请重启服务';$('connection').classList.add('offline');}}catch(e){connection(false);}}
+async function checkConnection(){try{const r=await fetch('/api/health',{cache:'no-store',signal:AbortSignal.timeout(3000)});const data=await r.json();connection(r.ok&&data.ok===true);if(r.ok&&data.ok&&data.editor_version!==8){$('connection').textContent='后台版本较旧 · 请重启服务';$('connection').classList.add('offline');}}catch(e){connection(false);}}
 async function request(route,value){
  const revision=dirty;let response;
  try{response=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});}
@@ -253,4 +310,4 @@ window.addEventListener('keydown',event=>{if(['INPUT','SELECT','TEXTAREA'].inclu
 window.addEventListener('keyup',event=>{if(event.key===translatingKey)translatingKey=null;if(event.code==='Space')space=false;});window.addEventListener('blur',()=>{space=false;translatingKey=null;release();});
 new ResizeObserver(()=>{const ratio=svg.clientWidth/(svg.clientHeight||1),cx=camera.x+camera.w/2;camera.w=camera.h*ratio;camera.x=cx-camera.w/2;renderCanvas();}).observe($('canvas-wrap'));
 try{const saved=localStorage.getItem('pathgen_scene_editor_v1');if(saved){const value=JSON.parse(saved);if(value.version===1&&Array.isArray(value.entities)&&value.entities.length<=256){project=upgradeGT(value);selected=project.entities[0]?.id??null;}}}catch(e){/* A corrupt draft does not prevent starting the editor. */}
-render();resetView();
+syncGuideSegments();render();resetView();

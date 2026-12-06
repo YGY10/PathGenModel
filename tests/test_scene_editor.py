@@ -160,3 +160,50 @@ def test_gt_centering_archive_is_saved_but_does_not_enter_model_input(tmp_path):
     assert source['entities'][-1]['original_handdrawn']==p['entities'][-1]['original_handdrawn']
     row=json.loads(Path(saved['input_path']).read_text())
     assert 'original_handdrawn' not in row and 'centering_history' not in row
+
+
+def test_guide_semantics_export_clips_and_roundtrips_without_changing_features(tmp_path):
+    p=project()
+    _,baseline,_=export_project(p)
+    segments=[{'start_s':0,'end_s':20,'lane_type':'normal','in_junction':False},
+              {'start_s':20,'end_s':82,'lane_type':'split','in_junction':True},
+              {'start_s':82,'end_s':85,'lane_type':'normal','in_junction':False}]
+    p['entities'][0]['guide_segments']=segments
+    row,encoded,_=export_project(p)
+    assert row['guide_segments']==[segments[0],{**segments[1],'end_s':80}]
+    for key in baseline:np.testing.assert_array_equal(baseline[key],encoded[key])
+    saved=save_project(p,tmp_path)
+    source=import_project(json.loads(Path(saved['scene_path']).read_text()))
+    assert source['entities'][0]['guide_segments']==segments
+    restored=import_project(row)
+    assert restored['entities'][0]['guide_segments']==row['guide_segments']
+    assert export_project(restored)[0]['guide_segments']==row['guide_segments']
+
+
+def test_guide_semantics_default_and_length_changes():
+    from scene_editor import guide_segments
+    assert guide_segments(None,90)==[{'start_s':0.,'end_s':90,'lane_type':'normal','in_junction':False}]
+    segments=[{'start_s':0,'end_s':20,'lane_type':'normal','in_junction':False},
+              {'start_s':20,'end_s':60,'lane_type':'split','in_junction':True}]
+    assert guide_segments(segments,90)[-1]['end_s']==90
+    assert guide_segments(segments,10)==[{**segments[0],'end_s':10}]
+    assert guide_segments(segments,20)==[segments[0]]
+    assert segments[-1]['end_s']==60
+
+
+@pytest.mark.parametrize('changes',[
+    {'start_s':1},{'end_s':0},{'end_s':float('nan')},
+    {'end_s':True},{'lane_type':'other'},{'in_junction':'false'}])
+def test_invalid_guide_semantics_rejected_on_import_and_export(changes):
+    p=project();p['entities'][0]['guide_segments']=[{
+        'start_s':0,'end_s':85,'lane_type':'normal','in_junction':False,**changes}]
+    with pytest.raises(ValueError,match='Guide 语义'):export_project(p)
+    with pytest.raises(ValueError,match='Guide 语义'):import_project(p)
+
+
+def test_guide_semantics_gaps_and_overlaps_rejected():
+    from scene_editor import guide_segments
+    for start in (19,21):
+        with pytest.raises(ValueError,match='连续'):
+            guide_segments([{'start_s':0,'end_s':20,'lane_type':'normal','in_junction':False},
+                            {'start_s':start,'end_s':80,'lane_type':'split','in_junction':True}],80)

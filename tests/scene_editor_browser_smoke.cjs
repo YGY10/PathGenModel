@@ -190,6 +190,42 @@ const timer=setTimeout(()=>{browser.kill('SIGKILL');console.error('Browser test 
   await button('center-preview');assert(await evaluate(`!!centerPreview`));await screenshot('centering_user_straight_preview.png');
  }
  console.log('PASS: local centre preview/cancel/apply, confirmation, invalidation, preservation, undo/redo and save/reimport.');
+ // Guide semantics: split, edit adjacent boundary, attributes, highlight, resize and save.
+ await evaluate(`setProject({version:1,name:'guide_semantics_browser',navigation:'straight',entities:[{id:'guide',kind:'guide',mode:'polyline',points:[[0,0],[100,0]]}]});selected='guide';render()`);
+ assert.equal(await evaluate(`current().guide_segments.length`),1);
+ await set('guide-split-at','20');await button('guide-split');
+ await set('guide-split-at','60');await button('guide-split');
+ await evaluate(`document.querySelector('[data-guide-lane="1"]').value='split';document.querySelector('[data-guide-lane="1"]').dispatchEvent(new Event('change',{bubbles:true}))`);
+ await evaluate(`document.querySelector('[data-guide-junction="1"]').value='true';document.querySelector('[data-guide-junction="1"]').dispatchEvent(new Event('change',{bubbles:true}))`);
+ await evaluate(`document.querySelector('[data-guide-end="0"]').value='25';document.querySelector('[data-guide-end="0"]').dispatchEvent(new Event('change',{bubbles:true}))`);
+ assert.deepEqual(await evaluate(`current().guide_segments.map(r=>[r.start_s,r.end_s])`),[[0,25],[25,60],[60,100]]);
+ await evaluate(`document.querySelector('[data-guide-select="1"]').click()`);
+ assert(await evaluate(`!!document.querySelector('[data-guide-highlight]')`));
+ await screenshot('guide_semantics.png');
+ assert(await evaluate(`document.getElementById('guide-focus').checked && !document.getElementById('handles').children.length && !document.getElementById('measurement').children.length && !document.getElementById('samples').children.length`));
+ await evaluate(`document.getElementById('guide-focus').checked=false;document.getElementById('guide-focus').dispatchEvent(new Event('change'))`);
+ assert(await evaluate(`document.getElementById('handles').children.length>0`));
+
+ await evaluate(`document.querySelector('[data-guide-end="0"]').value='60';document.querySelector('[data-guide-end="0"]').dispatchEvent(new Event('change',{bubbles:true}))`);
+ assert.equal(await evaluate(`current().guide_segments[0].end_s`),25);
+ await evaluate(`document.querySelector('[data-guide-merge="0"]').click()`);
+ assert.equal(await evaluate(`current().guide_segments[0].lane_type`),'normal');
+ await button('undo');assert.equal(await evaluate(`current().guide_segments.length`),3);
+ await set('prop-id','renamed_guide',true);
+ await evaluate(`document.querySelector('[data-coordinate="1,0"]').value='50';document.querySelector('[data-coordinate="1,0"]').dispatchEvent(new Event('change',{bubbles:true}))`);
+ assert.deepEqual(await evaluate(`current().guide_segments.map(r=>r.end_s)`),[25,50]);
+ assert(await evaluate(`document.getElementById('toast').textContent.includes('裁剪')`));
+ await button('undo');assert.equal(await evaluate(`current().guide_segments.at(-1).end_s`),100);
+ await button('redo');assert.equal(await evaluate(`current().guide_segments.at(-1).end_s`),50);await button('undo');
+ await button('save');await wait(`!document.getElementById('save').disabled && !document.getElementById('result').hidden`);
+ const semanticPath=await evaluate(`document.getElementById('saved-path').textContent`);
+ const semanticInput=JSON.parse(fs.readFileSync(semanticPath));
+ assert.deepEqual(semanticInput.guide_segments.map(r=>r.end_s),[25,60,80]);
+ const semanticScene=JSON.parse(fs.readFileSync(path.join(path.dirname(semanticPath),'scene.json')));
+ assert.equal(semanticScene.entities[0].guide_segments.at(-1).end_s,100);
+ await evaluate(`setProject(${JSON.stringify(semanticScene)});render()`);
+ assert.equal(await evaluate(`current().guide_segments[1].in_junction`),true);
+ console.log('PASS: Guide semantics split, move, merge, undo/redo, clipping, highlight and full/80m persistence.');
  assert.deepEqual(errors,[],'No uncaught browser errors');
  console.log('PASS: numeric creation; mouse Bezier drag; undo/redo; mouse polyline; semantics/nav editing; sampling preview; distance display; save; import round trip; offline draft and reconnect save; short-Guide error; curve/box rotation; explicit farther reference; saved PNG endpoint.');console.log('Saved input:',input);console.log('Screenshot:',path.join(out,'editor.png'));
  }finally{clearTimeout(timer);try{await send('Browser.close');}catch(e){}browser.kill();}})().catch(e=>{console.error(e.stack);process.exitCode=1;browser.kill('SIGKILL');});

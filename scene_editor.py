@@ -12,7 +12,7 @@ import webbrowser
 from threading import Lock
 
 _PREVIEW_LOCK = Lock()
-EDITOR_VERSION = 6
+EDITOR_VERSION = 8
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / 'tools' / 'scene_editor'
@@ -65,6 +65,34 @@ def sample_guide(p, label='Guide'):
     return np.column_stack([np.interp(np.arange(81), arc, a[:, k]) for k in range(2)]).tolist()
 
 
+def guide_segments(value, total):
+    """Validate a continuous partition, then resize its tail to the Guide length."""
+    if value is None:
+        return [{'start_s': 0., 'end_s': total, 'lane_type': 'normal', 'in_junction': False}]
+    if not isinstance(value, list) or not 1 <= len(value) <= 256:
+        raise ValueError('Guide 语义需要 1–256 个连续区间')
+    previous = 0.
+    rows = []
+    for segment in value:
+        if not isinstance(segment, dict):
+            raise ValueError('Guide 语义区间必须是对象')
+        a, b = segment.get('start_s'), segment.get('end_s')
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+               for v in (a, b)) or abs(a - previous) > 1e-6 or b <= a:
+            raise ValueError('Guide 语义须从 0 开始，区间连续、无重叠且长度大于 0')
+        if segment.get('lane_type') not in ('normal', 'split') or type(segment.get('in_junction')) is not bool:
+            raise ValueError('Guide 语义属性须为 normal / split 和 true / false')
+        rows.append({'start_s': previous, 'end_s': float(b),
+                     'lane_type': segment['lane_type'], 'in_junction': segment['in_junction']})
+        previous = b
+    kept = [row for row in rows if row['start_s'] < total]
+    for row in kept:
+        row['end_s'] = min(row['end_s'], total)
+    if kept:
+        kept[-1]['end_s'] = total
+    return kept
+
+
 @lru_cache(maxsize=1)
 def encoder():
     from infer import prepare_sample, encode_input
@@ -101,6 +129,8 @@ def export_project(project):
         p = curve_points(e)
         if e['kind'] == 'guide':
             row['reference_line'] = sample_guide(p)
+            total = sum(math.dist(a, b) for a, b in zip(p, p[1:]))
+            row['guide_segments'] = guide_segments(guide_segments(e.get('guide_segments'), total), 80.)
             continue
         if e['kind'] == 'gt':
             if math.hypot(*p[0]) > 1e-6:
@@ -151,6 +181,9 @@ def import_project(raw):
             if e.get('kind') not in KINDS or not isinstance(e.get('id'), str) or e['id'] in ids:
                 raise ValueError('无效元素类型或重复 ID')
             ids.add(e['id']);curve_points(e)
+            if e['kind'] == 'guide' and 'guide_segments' in e:
+                p = curve_points(e)
+                guide_segments(e['guide_segments'], sum(math.dist(a, b) for a, b in zip(p, p[1:])))
         if raw.get('navigation') not in ('left', 'straight', 'right'):
             raise ValueError('无效导航')
         if sum(e['kind'] == 'gt' for e in raw['entities']) > 1:
@@ -161,6 +194,8 @@ def import_project(raw):
     guide = raw.get('reference_line', raw.get('guide'))
     if guide is not None:
         project['entities'].append({'id': 'guide', 'kind': 'guide', 'mode': 'polyline', 'points': points(guide)})
+        if 'guide_segments' in raw:
+            project['entities'][-1]['guide_segments'] = raw['guide_segments']
     for kind, field in FIELDS.items():
         for i, obj in enumerate(raw.get(field, [])):
             project['entities'].append({'id': f'{kind}_{i+1}', 'kind': kind,
@@ -186,9 +221,40 @@ def render_scene_png(project, row=None):
         fig = Figure(figsize=(10,8), dpi=150, facecolor='white')
         FigureCanvasAgg(fig)
         ax = fig.subplots(); ax.set_facecolor('#fbfcff')
+        guide_labels = set()
         for entity in project['entities']:
             p = np.asarray(curve_points(entity)); kind=entity['kind']
             color = '#b9970c' if kind=='line' and entity.get('color')=='yellow' else colors[kind]
+            if kind == 'guide':
+                # Use the original curve's arc length so semantic boundaries do
+                # not drift at corners after the 1 m export sampling.
+                p = p[np.r_[True, np.linalg.norm(np.diff(p, axis=0), axis=1) > 1e-9]]
+                arc = np.r_[0., np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+                segments = guide_segments(entity.get('guide_segments'), float(arc[-1]))
+                palette = {('normal', False): '#e69a17', ('split', False): '#b744ae',
+                           ('normal', True): '#2563eb', ('split', True): '#dc3545'}
+                def at(station):
+                    return np.array([np.interp(station, arc, p[:, k]) for k in range(2)])
+                for segment in segments:
+                    a, b = segment['start_s'], segment['end_s']
+                    color = palette[segment['lane_type'], segment['in_junction']]
+                    label = f"Guide: {segment['lane_type']}, junction={str(segment['in_junction']).lower()}"
+                    cuts = [a] + ([80.] if row is not None and a < 80 < b else []) + [b]
+                    for left, right in zip(cuts, cuts[1:]):
+                        part = np.vstack([at(left), p[(arc > left) & (arc < right)], at(right)])
+                        ax.plot(-part[:,1], part[:,0], color=color, ls='--', lw=2.6,
+                                alpha=.45 if row is not None and left >= 80 else 1,
+                                label=label if label not in guide_labels else None, zorder=4)
+                        guide_labels.add(label)
+                for index, segment in enumerate(segments[:-1]):
+                    station = segment['end_s']; point = at(station)
+                    ax.scatter(-point[1], point[0], s=22, color='#853880', zorder=5)
+                    ax.annotate(f'{station:g} m', (-point[1], point[0]),
+                                xytext=(12 if index % 2 == 0 else -12, 5),
+                                ha='left' if index % 2 == 0 else 'right', textcoords='offset points',
+                                fontsize=8, color='#853880',
+                                bbox=dict(facecolor='white', edgecolor='none', alpha=.85, pad=2))
+                continue
             if kind in ('stop','cross'):
                 ax.add_patch(Polygon(np.c_[-p[:,1],p[:,0]],facecolor=color+'22',edgecolor=color,lw=1.3))
                 ax.update_datalim(np.c_[-p[:,1],p[:,0]])
@@ -200,8 +266,6 @@ def render_scene_png(project, row=None):
             ax.annotate(entity['id'],(-middle[1],middle[0]),xytext=(4,4),textcoords='offset points',
                         fontsize=7,color=color,fontproperties=font)
         if row is not None:
-            p=np.asarray(row['reference_line'])
-            ax.plot(-p[:,1],p[:,0],color=colors['guide'],ls='--',lw=2.1,label='Guide: first 80 m')
             if row.get('gt_path') is not None:
                 p=np.asarray(row['gt_path'])
                 ax.plot(-p[:,1],p[:,0],color=colors['gt'],lw=2.1,label='GT: first 80 m (label only)')
@@ -282,7 +346,7 @@ def save_project(project, output_dir):
 
 
 class Handler(BaseHTTPRequestHandler):
-    output_dir = ROOT/'outputs/scene_editor'
+    output_dir = ROOT/'scene_editor'
 
     def send(self, status, value, mime='application/json; charset=utf-8'):
         data = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
@@ -305,6 +369,7 @@ class Handler(BaseHTTPRequestHandler):
                   '/editor.js': ('editor.js', 'text/javascript; charset=utf-8'),
                   '/measurement.js': ('measurement.js', 'text/javascript; charset=utf-8'),
                   '/geometry.js': ('geometry.js', 'text/javascript; charset=utf-8'),
+                  '/guide_semantics.js': ('guide_semantics.js', 'text/javascript; charset=utf-8'),
                   '/editor.css': ('editor.css', 'text/css; charset=utf-8')}
         if self.path not in assets: return self.send(404, {'error': 'Not found'})
         name, mime = assets[self.path]
@@ -339,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8765)
-    parser.add_argument('--output-dir', type=Path, default=ROOT/'outputs/scene_editor')
+    parser.add_argument('--output-dir', type=Path, default=ROOT/'scene_editor')
     parser.add_argument('--open', action='store_true', help='Open browser automatically')
     parser.add_argument('--background', action='store_true', help='Run independently of the terminal, with a log file')
     parser.add_argument('--backfill-previews', action='store_true', help='Add missing scene.png to existing saves and rebuild offline gallery, then exit')

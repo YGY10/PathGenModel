@@ -19,6 +19,7 @@ from Scenario.build_dataset import arclength, at_s, local_pose, to_ego
 from Scenario.build_lane_transition import make_urban_world, connection_curve, world_xy
 from Dataset.audit_drivable import drivable_polygon
 from Dataset.dataset import encode_sample
+from scripts import urban_pairs_v2 as v2
 
 FIELDS=('lane_markings','road_boundaries','stop_lines','crosswalks')
 KINDS=('junction_left','junction_straight','junction_right',
@@ -51,7 +52,7 @@ def shear(p,amount,axis,start,length):
     return p+amount*smooth((p@axis-start)/length)[...,None]*n
 
 
-def base_family(kind,seed):
+def base_family(kind,seed, *, layout=None):
     rng=np.random.default_rng(seed);nav=kind.rsplit('_',1)[1]
     if kind.startswith('junction'):
         cfg=IntersectionConfig(lane_width_m=float(rng.uniform(3.3,3.8)),
@@ -77,7 +78,8 @@ def base_family(kind,seed):
         parameters=dict(lane_width_m=cfg.lane_width_m,corner_radius_m=cfg.corner_radius_m,
                         num_in=list(spec.num_in),num_out=list(spec.num_out),entry_lane=entry,exit_lane=exit_)
     else:
-        preset=[(2,3,'right'),(2,4,'left'),(3,4,'right'),(3,4,'left')][seed%4]
+        # Only the historical V1 protocol uses the seed-dependent preset.
+        preset=layout or [(2,3,'right'),(2,4,'left'),(3,4,'right'),(3,4,'left')][seed%4]
         cfg,world,routes=make_urban_world(seed,preset,marking_pattern='unmarked')
         choices=[r for r in routes.values() if r['navigation']==nav]
         selected=choices[int(rng.integers(len(choices)))];entry=selected['entry_lane_index'];exit_=selected['exit_lane_index']
@@ -95,6 +97,9 @@ def base_family(kind,seed):
         parameters=dict(lane_width_m=cfg.width_m,length_m=cfg.length_m,entry_lanes=cfg.lanes_in,
                         exit_lanes=cfg.lanes_out,change_side=cfg.change_side,entry_lane=entry,exit_lane=exit_,
                         navigation_semantics='next maneuver preparation, not a turn within this segment')
+        if layout is not None:
+            route_positions=v2.addition_poses(route,cfg.length_m)
+            parameters['lateral_shift_m']=cfg.lateral_shift_m
     if not road.is_valid or not road.buffer(.002).covers(LineString(route)):
         raise ValueError('Canonical route outside physical road')
     return dict(world=world,road=road,route=np.asarray(route),guide=np.asarray(guide),nav=nav,
@@ -139,19 +144,38 @@ def observe(elements,ego,heading,quality,seed):
     return row,events
 
 
-def guide_bank(family,ego,heading,biases):
+def guide_bank(family,ego,heading,biases, *, independent=False):
     p=family['guide'];arc=arclength(p);origin=int(np.argmin(np.linalg.norm(p-ego,axis=1)))
     local_s=arc-arc[origin];weight=smooth(np.maximum(local_s,0)/25)
+    if independent:
+        # Smooth the normal across piecewise-linear map anchors. A discontinuous
+        # normal would create a small jump at the knot for nonzero start bias.
+        tangent=at_s(p,np.minimum(arc+2,arc[-1]))-at_s(p,np.maximum(arc-2,0))
+        n=np.c_[-tangent[:,1],tangent[:,0]]/np.linalg.norm(tangent,axis=1,keepdims=True)
+        return [p+n*(start+(end-start)*weight)[:,None] for start,end in biases]
     return [p+normal(p)*(bias*weight)[:,None] for bias in biases]
 
 
-def make_family(kind,seed,family_id,amplitudes,biases,qualities):
-    f=base_family(kind,seed);rows=[];controls=[];labels={};worlds={}
+def make_family(kind,seed,family_id,amplitudes,biases,qualities, *, version=1,layout=None):
+    modern=version==2
+    junction=kind.startswith('junction')
+    if modern and not junction and layout not in v2.LAYOUTS:
+        raise ValueError('V2 additions require an explicit layout')
+    f=base_family(kind,seed,layout=layout);rows=[];controls=[];labels={};worlds={}
+    if modern:
+        p=f['parameters']
+        actual_layout=None if junction else (p['entry_lanes'],p['exit_lanes'],p['change_side'])
+        if actual_layout!=layout:
+            raise ValueError('Physical layout differs from assigned slot')
+        layout_tag='junction' if junction else v2.layout_name(actual_layout)
     for pose_index,(pose,s0) in enumerate(f['poses']):
         ego,heading=local_pose(f['route'],s0);nominal=to_ego(at_s(f['route'],s0+np.arange(81)),ego,heading)
-        guides=guide_bank(f,ego,heading,biases)
+        guides=guide_bank(f,ego,heading,biases,independent=modern)
+        start,length=v2.intervention(f,pose,ego)
         for amplitude in amplitudes:
-            deform=lambda p:shear(p,amplitude,f['axis'],f['start'],f['length'])
+            if modern and kind=='addition_straight':
+                v2.check_straight_target(f['parameters'],amplitude)
+            deform=lambda p:shear(p,amplitude,f['axis'],start,length)
             if np.linalg.norm(deform(ego)-ego)>1e-8:raise ValueError('Intervention moved ego; common frame violated')
             route=deform(f['route']);dense_s=arclength(route);base_s=arclength(f['route'])
             origin_s=float(np.interp(s0,base_s,dense_s))
@@ -164,28 +188,39 @@ def make_family(kind,seed,family_id,amplitudes,biases,qualities):
             for obj in f['world']['physical']['elements']:
                 item=copy.deepcopy(obj);p=np.asarray(obj['points'])
                 item['points']=deform(densify(p,.4) if obj['type'] in ('line','curb') else p).tolist();elements.append(item)
-            wid=f'{family_id}_a{amplitude:+.2f}';truth_key=f'{wid}_{pose}'
+            wid=f'{family_id}_a{amplitude:+.2f}'
+            if pose in ('during_mid','after_5'):
+                wid+=f'_{pose}'
+            truth_key=f'{wid}_{pose}'
             worlds[wid]=dict(parameters=f['parameters'],shear=dict(amplitude_m=amplitude,axis=f['axis'].tolist(),
-                              start_m=f['start'],length_m=f['length']),physical={'elements':elements})
+                              start_m=start,length_m=length),physical={'elements':elements})
             # This section is fixed for all road and Guide interventions of this pose.
             tangent=nominal[71]-nominal[69];tangent/=np.linalg.norm(tangent)
             labels[truth_key]=dict(road_polygon=list(polygon.exterior.coords),section_origin=nominal[70].tolist(),
                 section_tangent=tangent.tolist(),target_lane=f['target_lane'],parameters=f['parameters'],
                 label_source='physical geometry and fixed legal connection, before perception and Guide perturbations')
             exit_curves=[LineString(to_ego(deform(c),ego,heading)) for c in f['exit_centers']]
+            references=[]
+            for g in guides:
+                reference,_=sample_world_guide(g,ego,heading)
+                followed,_=sample_world_guide(deform(g),ego,heading)
+                # Explicit exit-lane identity: reject ambiguous generated labels.
+                for candidate in (reference,followed):
+                    for point in candidate[-10::3]:
+                        distances=[curve.distance(Point(point)) for curve in exit_curves]
+                        target=distances[f['target_lane']]
+                        others=[d for i,d in enumerate(distances) if i!=f['target_lane']]
+                        if others and min(others)-target<.15:raise ValueError('Guide exit identity ambiguous')
+                references.append((reference,followed))
             for quality_index,quality in enumerate(qualities):
-                observations,events=observe(elements,ego,heading,quality,seed+10000*pose_index+quality_index)
+                if modern:
+                    noise_seed=int(np.random.SeedSequence([seed,pose_index,quality_index]).generate_state(1)[0])
+                    observations,events,fov=v2.observe(elements,ego,heading,quality,noise_seed,junction)
+                else:
+                    observations,events=observe(elements,ego,heading,quality,seed+10000*pose_index+quality_index)
+                    fov=dict(forward=100,rear=15,left=100,right=100)
                 # Observation RNG is shared across Guide and paired road variants.
-                for guide_index,g in enumerate(guides):
-                    reference,_=sample_world_guide(g,ego,heading)
-                    followed,_=sample_world_guide(deform(g),ego,heading)
-                    # Explicit exit-lane identity: reject ambiguous generated labels.
-                    for candidate in (reference,followed):
-                        for point in candidate[-10::3]:
-                            distances=[curve.distance(Point(point)) for curve in exit_curves]
-                            target=distances[f['target_lane']]
-                            others=[d for i,d in enumerate(distances) if i!=f['target_lane']]
-                            if others and min(others)-target<.15:raise ValueError('Guide exit identity ambiguous')
+                for guide_index,(reference,followed) in enumerate(references):
                     row=dict(id=f'{truth_key}_{quality}_g{guide_index}',world_id=wid,family_id=family_id,
                         prototype_family=family_id,navigation=f['nav'],gt_path=gt.tolist(),gt_valid_mask=[True]*81,
                         reference_line=reference.tolist(),**copy.deepcopy(observations),
@@ -193,7 +228,11 @@ def make_family(kind,seed,family_id,amplitudes,biases,qualities):
                                       kind=kind,pose_name=pose,quality=quality,guide_variant=guide_index,
                                       road_amplitude_m=amplitude,truth_key=truth_key,
                                       road_pair_group=f'{family_id}_{pose}_{quality}_g{guide_index}',
-                                      guide_group=f'{truth_key}_{quality}',vcs_fov_m=dict(forward=100,rear=15,left=100,right=100)))
+                                      guide_group=f'{truth_key}_{quality}',vcs_fov_m=fov))
+                    if modern:
+                        row['metadata'].update(guide_start_bias_m=biases[guide_index][0],
+                            guide_end_bias_m=biases[guide_index][1],observation_seed=noise_seed,
+                            layout=layout_tag)
                     control=copy.deepcopy(row);control['reference_line']=followed.tolist()
                     rows.append(row);controls.append(control)
                 labels[truth_key].setdefault('perception_events',{})[quality]=events
@@ -201,7 +240,7 @@ def make_family(kind,seed,family_id,amplitudes,biases,qualities):
 
 
 def validate(rows,labels):
-    groups={};guide_groups={};supplied=retained=0
+    groups={};guide_groups={};roads={};supplied=retained=0
     for r in rows:
         gt=np.asarray(r['gt_path']);g=np.asarray(r['reference_line'])
         if gt.shape!=(81,2) or g.shape!=(81,2) or np.linalg.norm(gt[0])>1e-7:raise ValueError('Path convention')
@@ -212,7 +251,9 @@ def validate(rows,labels):
         if any(not np.isfinite(v.numpy()).all() for v in enc.values()):raise ValueError('Nonfinite model feature')
         count=sum(len(r[k]) for k in FIELDS);n=int(enc['polyline_mask'].sum());supplied+=count;retained+=n
         if n!=count:raise ValueError('32-token truncation: reduce context or inspect physical fragments')
-        if not Polygon(labels[r['metadata']['truth_key']]['road_polygon']).buffer(.002).covers(LineString(gt)):
+        key=r['metadata']['truth_key']
+        if key not in roads:roads[key]=Polygon(labels[key]['road_polygon']).buffer(.002)
+        if not roads[key].covers(LineString(gt)):
             raise ValueError('GT outside road')
         groups.setdefault(r['metadata']['road_pair_group'],[]).append(r)
         guide_groups.setdefault(r['metadata']['guide_group'],[]).append(r)
@@ -221,6 +262,9 @@ def validate(rows,labels):
             raise ValueError('Fixed-Guide road intervention violated')
         if np.max(np.linalg.norm(np.asarray(group[0]['gt_path'])-np.asarray(group[-1]['gt_path']),axis=1))<.1:
             raise ValueError('Road intervention did not change GT')
+        if 'layout' in group[0]['metadata']:
+            if any(all(a[k]==b[k] for k in FIELDS) for a,b in zip(group,group[1:])):
+                raise ValueError('Road intervention invisible in observed geometry')
     for group in guide_groups.values():
         if any(any(r[k]!=group[0][k] for k in (*FIELDS,'gt_path','navigation')) for r in group):
             raise ValueError('Guide intervention changed physical target or observations')
@@ -254,6 +298,14 @@ def preview(rows,labels,path,kind,quality='clean'):
 
 
 def build(cfg,output):
+    version=cfg.get('version',1)
+    if version==2:
+        v2.validate_config(cfg)
+        biases=v2.guide_offsets(cfg)
+    elif version==1:
+        biases=cfg['guide_biases_m']
+    else:
+        raise ValueError('Unknown urban road pairs version')
     output=Path(output);output.mkdir(parents=True,exist_ok=False);(output/'audit').mkdir();(output/'previews').mkdir();(output/'worlds').mkdir()
     reports={};cards=[];family_sets={};rejections=[]
     for split,salt in [('train',0),('val',1),('test',2)]:
@@ -262,16 +314,23 @@ def build(cfg,output):
         for ki,kind in enumerate(cfg['kinds']):
             for slot in range(count):
                 family_id=f'urban_pair_{split}_{kind}_{slot:03d}'
+                layout=None
+                if version==2:
+                    family_id=f'urban_pair_v2_{split}_{kind}_{slot:03d}'
+                    if kind.startswith('addition'):
+                        layout=v2.LAYOUTS[slot%len(v2.LAYOUTS)]
                 for attempt in range(cfg.get('max_geometry_attempts',20)):
                     seed=cfg['seed']+salt*1000000+ki*10000+slot*100+attempt
                     try:
-                        rows,controls,labels,worlds=make_family(kind,seed,family_id,cfg['road_amplitudes_m'][split],cfg['guide_biases_m'],cfg['qualities'])
+                        rows,controls,labels,worlds=make_family(kind,seed,family_id,cfg['road_amplitudes_m'][split],
+                            biases,cfg['qualities'],version=version,layout=layout)
                         report=validate(rows,labels)
                         break
                     except ValueError as e:
                         rejections.append(dict(family=family_id,seed=seed,reason=str(e)))
                 else:raise RuntimeError(f'No valid geometry for {family_id}; inspect generator and constraints: {rejections[-1]}')
-                family_sets[split].add(family_id);all_rows.extend(rows);all_controls.extend(controls);all_labels.update(labels)
+                family_sets[split].add(family_id);all_rows.extend(rows);all_labels.update(labels)
+                if split=='train':all_controls.extend(controls)
                 write(output/'worlds'/f'{family_id}.json',dict(seed=seed,worlds=worlds))
                 if slot==0:
                     for quality in cfg['qualities']:
@@ -279,6 +338,8 @@ def build(cfg,output):
                         cards.append(f'<h2>{split} / {kind} / {quality}</h2><a href="previews/{dest.name}"><img src="previews/{dest.name}"></a>')
                 print(f'{split} {kind} family{slot}: {report["samples"]} rows',flush=True)
         report=validate(all_rows,all_labels);reports[split]=report
+        if version==2:
+            report['layout_families_by_kind']=v2.coverage(all_rows,cfg,split)
         for name,rows in [(split,all_rows)]+([('train_guide_follows_road',all_controls)] if split=='train' else []):
             with (output/'audit'/f'{name}.jsonl').open('w') as f:
                 for row in rows:f.write(json.dumps(row,separators=(',',':'),allow_nan=False)+'\n')
@@ -293,6 +354,13 @@ def build(cfg,output):
         'Exit lane identity screened using physical geometry; ambiguous generated cases rejected and recorded.',
         'Perception quality is a new controlled mild setting, not calibrated real-world statistics.',
         'Full road containment concerns path centre only, not vehicle dynamics or collision clearance.'])
+    if version==2:
+        manifest.update(v2_sha256=sha(Path(v2.__file__)),observation_profiles=v2.PROFILES)
+        manifest['limitations'][0]='Four addition poses, two junction poses. Later additions use pose-specific downstream shifts.'
+        manifest['limitations'][2]='Synthetic perception levels and missing observations are not calibrated to sensor data.'
+        for split in reports:
+            name=f'{split}_truth.json'
+            manifest['files'][name]=sha(output/name)
     write(output/'manifest.json',manifest)
     (output/'gallery.html').write_text('<!doctype html><meta charset="utf-8"><title>Urban road pairs</title><style>body{font:16px sans-serif;margin:24px}img{width:100%}</style><h1>城市道路与Guide成对监督预览</h1><p>绿GT、橙Guide。前几栏固定Guide改变道路，最后两栏固定道路/GT改变Guide。道路先于Guide生成。每侧片段为新模拟观测；无用户手绘数据。请先检查连接与目标车道。</p>'+''.join(cards))
     return manifest

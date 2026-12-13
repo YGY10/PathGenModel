@@ -10,7 +10,7 @@ import numpy as np
 import torch
 
 from Dataset.dataset import KINDS, encode_sample
-from Model.pathgen_model_v1 import ModelConfig, PathGenModel
+from Model.model_factory import build_model
 
 
 GEOMETRY_KEYS = ('lane_markings', 'road_boundaries', 'stop_lines', 'crosswalks')
@@ -139,7 +139,7 @@ def main():
     # Load only checkpoints you trust, using the same format as train/evaluate.
     saved = torch.load(args.checkpoint, map_location='cpu', weights_only=False)
     config = saved['config']
-    model = PathGenModel(ModelConfig(**config['model'])).to(device)
+    model = build_model(config['model']).to(device)
     model.load_state_dict(saved['model'], strict=True)
     model.eval()
     row = prepare_sample(read_sample(args.input, args.index), args.resample_guide)

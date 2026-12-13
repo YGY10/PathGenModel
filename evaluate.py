@@ -14,7 +14,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from Dataset.dataset import PathJSONLDataset
-from Model.pathgen_model_v1 import ModelConfig, PathGenModel
+from Model.model_factory import build_model
 from train import inspect_split, path_metrics
 
 
@@ -31,7 +31,7 @@ class EvaluationDataset(PathJSONLDataset):
 
 def load_model(checkpoint, device):
     saved = torch.load(checkpoint, map_location='cpu', weights_only=False)
-    model = PathGenModel(ModelConfig(**saved['config']['model'])).to(device)
+    model = build_model(saved['config']['model']).to(device)
     model.load_state_dict(saved['model'], strict=True)
     return model.eval(), saved
 

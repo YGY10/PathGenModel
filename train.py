@@ -19,7 +19,8 @@ import torch
 from torch.utils.data import DataLoader
 
 from Dataset.dataset import PathJSONLDataset
-from Model.pathgen_model_v1 import ModelConfig, PathGenModel
+from Model.model_factory import build_model, model_types
+from Model.pathgen_model_v1 import ModelConfig
 from Model.losses import PathLossConfig, PathLoss
 from Dataset.guide_augmentation import (GuideAugmentationConfig, GuideAugmentedDataset, inspect_guide_cache)
 from Dataset.context_augmentation import (
@@ -67,7 +68,8 @@ class TrainConfig:
             raise ValueError('weight_decay must be finite and nonnegative')
         if not 0 < self.lr_factor < 1 or self.min_lr > self.learning_rate:
             raise ValueError('Invalid learning-rate scheduler settings')
-        model = ModelConfig(**self.model)
+        config_type, _ = model_types(self.model)
+        model = config_type(**self.model)
         if (model.point_dim, model.attr_dim, model.num_nav) != (6, 10, 3):
             raise ValueError('Dataset requires point_dim=6, attr_dim=10, num_nav=3')
         PathLossConfig(**self.loss)
@@ -260,7 +262,7 @@ def train(cfg, resume=None):
     group_generators = {name:torch.Generator() for name in sorted(cfg.validation_groups)}
     group_loaders = {name:build_loader(cfg.validation_groups[name], cfg, False, generator_, device)
                      for name,generator_ in group_generators.items()}
-    model = PathGenModel(ModelConfig(**cfg.model)).to(device)
+    model = build_model(cfg.model).to(device)
     initial_digest = hashlib.sha256()
     for name, value in model.state_dict().items():
         initial_digest.update(name.encode()); initial_digest.update(value.detach().cpu().numpy().tobytes())

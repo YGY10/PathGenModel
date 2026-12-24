@@ -29,13 +29,39 @@
 - 城市 V3 与 V1 对照分别在 `outputs/training_urban_road_pairs_v3/paired_seed42/` 和 `outputs/training_urban_road_pairs_v3_v1_control/paired_seed42/`。V3 消融与两组对比在 `outputs/frozen_review/20261212_v3_paired_seed42/` 和 `outputs/frozen_review/20261212_v1_vs_v3_seed42/`。
 - [历史 Oracle](docs/experiments/oracle.md)验证 ADE 约 0.1192 m，供理想车道几何条件下的精度参考。
 
+## 真实输入检查（2026-12-07）
+
+一帧已确认直行的实际导出数据通过当前推理入口，26个道路元素全部保留。使用核实的epoch90混合基线，
+相对JSON提供的未来里程计轨迹，Guide ADE为0.14222m，预测ADE为0.13367m、FDE为0.06799m。
+结果与输入检查记录在 `outputs/custom_inference/20261207_real_frame_180379_v1/`。
+这只是单帧试跑：Guide本身已接近轨迹，不能证明道路冲突修复或泛化；该帧无路沿输入。
+
+真实输入适配已完成：`Dataset/matrix_lite.py` 根据核实的导出/协议定义映射 raw 颜色、线型与置信度；
+`Dataset/input.py` 共享标准校验，编码仍复用未修改的 `Dataset.dataset`。配置保留来源指纹，无外部运行依赖。
+命令入口 `scripts/prepare_real_input.py`，操作说明见[实际道路输入](docs/inference.md#matrix-lite-实际道路输入)。
+已转换第三帧至 `outputs/real_inputs/20261207_frame_180379_v1/`：26元素全保留，仅语义属性改变；
+两条黄色/16条白色，13条实线/5条虚线，box置信度从默认1改为0.22–0.65。
+五帧批量审核在 `outputs/real_inputs/20261207_batch_audit_v1/manifest.json`，另四帧因缺Guide或导航未确认拒绝。
+用户已运行标准化输入，CUDA ADE=0.10374m、FDE=0.09383m，较旧接口ADE降低约22.4%。
+同CPU复核ADE=0.10376m，CUDA坐标最大差0.000061m，接口收益得到同设备确认。
+随后冻结epoch90完成28组Guide扰动/空BEV对照与7组固定Guide道路横移，结果位于
+`outputs/real_guide_probe/20261207_frame_180379_v1/`（`review.json`、曲线图、逐例输入/预测、CSV及协议）。
+保持Guide起点、前20m平滑达到±1m偏移时，full BEV ADE右偏/左偏为0.439/0.225m，
+empty BEV为0.793/0.644m，表明有感知能部分抑制偏移；但整体Guide左移0.25m时预测反向右移0.425m（21–80站均值）。
+固定Guide、道路左移0.5m时预测反向右移0.086m。模型有感知响应，但几何响应的方向与稳定性仍不足以支持道路中心跟随解释。
+道路横移为无新GT的反事实探针，不据此计算ADE或判断出界；这帧无路沿，结论不外推到碰撞修复。
+下一步沿用固定Guide的独立道路成对验证，分开控制Guide起点与远端形状；不因单帧结果直接扩大训练或改架构。
+临时实验脚本已删除，原输入、权重及此前结果保持不变。
+人工审核pending状态保留，推理就绪不代表可以直接加入训练。
+神经网络当前不使用编辑器的Guide分段语义；NLopt对split有单独处理，不能混为已学能力。
+
 ## 权重与结果
 
 | 用途 | 路径或标识 |
 | --- | --- |
 | 混合基线 epoch90 | checkpoint SHA256 为 `ab1965af887610c8bba23afa631813682d83f14476db1f8d139b5eee0190e23e`。全新克隆恢复至 `outputs/training_road_mixed_guide_aug_v1/best.pt`。 |
-| 本机已核验的 epoch90 | `outputs/diagnostic_assets_20261128/outputs/training_road_mixed_guide_aug_v1/best.pt`。本机常规路径的同名文件是 epoch56。 |
-| 三道路诊断最佳权重 | `outputs/urban_single_prototype_fit/20261128_left_v1/best.pt`，最佳步 875。该权重保存在实验运行机，Git 中有输入、预测和报告副本。 |
+| 本机当前已核验的 epoch90 | 2026-12-07 实测 `outputs/training_road_mixed_guide_aug_v1/best.pt` 的 SHA 与上行一致，epoch=90。隔离恢复路径仅代表另一台机器当时的资产位置；使用前按 SHA 核实，不根据同名路径判断版本。 |
+| 三道路诊断最佳权重 | `outputs/urban_single_prototype_fit/20261128_left_v1/best.pt`，最佳步 875。该权重保存在实验运行机，本机尚未同步；Git 中有输入、预测和报告副本。 |
 | 半学习率回放与城市 A/B | 候选与失败诊断权重的用途及恢复位置见[迁移指南](README_MIGRATION.md#权重如何使用)。 |
 
 继续研究前核实资产和最新评估。保留已有输出，新实验使用新目录；批量数据生成与完整训练通常由用户运行。

@@ -12,7 +12,7 @@ python infer.py \
 
 输出在新的 `outputs/custom_inference/<时间>/`：
 
-- `prediction.json`：81 个预测点、相对 Guide 的残差、输入/保留元素数量。
+- `prediction.json`：81 个预测点、相对 Guide 的残差、输入/保留元素数量和权重/输入 SHA256；有 GT 时附预测与 Guide 的 ADE/FDE 及 ADE 增益。
 - `prediction.png`：实际编码后进入模型的 BEV、Guide、Prediction；提供 GT 时也绘制 GT。
 - `input.json`：本次使用的输入，便于复现。
 
@@ -69,3 +69,59 @@ python infer.py \
 checkpoint 为参数，因此也能换成 control 或 Oracle 模型。一般场景建议先用 mixed/control；
 Oracle 模型训练时仅见过筛选出的理想入口/目标出口边界，其在任意道路元素输入下的结果
 不能代表相同的精度条件。随意输入可以检验运行及响应，定量精度仍需有 GT 的合理场景。
+
+## matrix-lite 实际道路输入
+
+先用独立适配器将 `matrix-lite/pathgen-sample-v1` 转成模型标准输入，再运行同一个 `infer.py`。
+转换不加载权重、不启动训练或推理；原始 JSON 保持只读。示例：
+
+```bash
+python scripts/prepare_real_input.py \
+  --input /home/yihang/pathmodel_data/PNC_20261204-095017_276_56_frame_180379/sample.json \
+  --output-dir outputs/real_inputs/frame_180379_new
+
+python infer.py \
+  --checkpoint outputs/training_road_mixed_guide_aug_v1/best.pt \
+  --input outputs/real_inputs/frame_180379_new/input.json \
+  --device auto
+```
+
+`--device auto` 在 CUDA 可用时使用 GPU，否则使用 CPU。转换目录必须是新目录。
+2026-12-07 本机已生成 `outputs/real_inputs/20261207_frame_180379_v1/input.json`，可直接用于第二条命令。
+为保证与旧结果可比，先使用同一混合 epoch90 权重，勿换成三道路拟合权重。
+
+适配器复用 `Dataset.input` 的标准输入校验及现有 `Dataset.dataset` 编码：
+
+- 校验坐标声明为 anchor ego，x 向前、y 向左、单位米；未知坐标需先在导出端转换。
+- 保留已对齐的感知点、断裂、点序、Guide、可选 GT；不裁剪视野、拉长感知或用 GT 补 Guide。
+  导出中的 `source_geometry` 是可能尚未对齐的诊断副本，不带入标准输入。
+- 映射有定义的颜色及实/虚线属性。双实线等降为模型支持的粗类别并记录信息损失；
+  单双混合线、未支持颜色/特殊线型保留未知，不猜成实线。
+- 依据导出源定义，将车道线/路沿的 raw confidence 按 0–1 使用，停止线/斑马线按 0–100 除以 100。
+  原始分数优先；例如 box 的 raw score=1 应为 0.01，即使旧导出器误填 confidence=1，也会修正并记录。
+  缺失置信度使用配置明确的默认值并报告，越界值报错。
+- 导航未确认、Guide 缺失或格式错误会拒绝。单文件可以显式 `--navigation left/right/straight` 覆盖已核实的导航；
+  批量模式不允许统一覆盖导航。推理通过不代表训练审核通过，保留源端质量和人工审核状态。
+
+映射依据与源代码指纹保存在 `configs/matrix_lite_input_v1.json`，运行时不依赖外部导出工程。
+今后导出协议变更时应核实新规则并建立新配置，不凭分数大小猜测量纲。
+
+每帧保存 `input.json`、`model_input.npz` 和 `report.json`。NPZ 为六个实际输入张量，不包含 GT；
+推理仍从 JSON 按 checkpoint 的容量编码。报告列出源文件/配置/转换结果指纹、语义变化、未知属性、
+置信度范围、保留与丢弃的对象 ID、Guide/GT 长度和特征形状。默认容量 32×32，
+用 `--max-lines` / `--max-points` 与非默认 checkpoint 配置对齐；不改变原始 JSON 对象数量。
+
+批量检查目录下的 `sample.json`：
+
+```bash
+python scripts/prepare_real_input.py \
+  --input /home/yihang/pathmodel_data \
+  --output-dir outputs/real_inputs/batch_new
+```
+
+根目录的 `manifest.json` 区分 ready/rejected；子目录保留源目录结构。拒绝的帧仅有报告，
+不会生成可推理输入。2026-12-07 本机五帧中，一帧通过、两帧缺 Guide、两帧导航未确认。
+
+当前直行帧原始接口的对照结果在 `outputs/custom_inference/20261207_real_frame_180379_v1/`，
+预测 ADE 0.13367 m，Guide ADE 0.14222 m。新输入只补齐语义，是否改善须由相同权重的推理验证；
+单帧 Guide 本已接近里程计轨迹，且无路沿，不能据此证明避障或路沿冲突修复能力。

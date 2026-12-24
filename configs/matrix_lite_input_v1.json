@@ -1,0 +1,195 @@
+{
+  "version": 1,
+  "id": "matrix_lite_ndm_v1",
+  "source_schema": "matrix-lite/pathgen-sample-v1",
+  "coordinate_system": {
+    "name": "anchor_ego",
+    "x": "forward",
+    "y": "left",
+    "unit": "m"
+  },
+  "colors": {
+    "0": {
+      "name": "LineColor_Unknown",
+      "target": "unknown"
+    },
+    "2": {
+      "name": "LineColor_WHITE",
+      "target": "white"
+    },
+    "4": {
+      "name": "LineColor_YELLOW",
+      "target": "yellow"
+    },
+    "8": {
+      "name": "LineColor_ORANGE",
+      "target": "unknown"
+    },
+    "16": {
+      "name": "LineColor_BLUE",
+      "target": "unknown"
+    },
+    "32": {
+      "name": "LineColor_GREEN",
+      "target": "unknown"
+    },
+    "64": {
+      "name": "LineColor_GRAY",
+      "target": "unknown"
+    },
+    "128": {
+      "name": "LineColor_LETF_GRAY_RIGHT_YELLOW",
+      "target": "unknown"
+    },
+    "256": {
+      "name": "LineColor_LETF_YELLOW_RIGHT_WHITE",
+      "target": "unknown"
+    },
+    "512": {
+      "name": "LineColor_RED_YELLOW_BLUE",
+      "target": "unknown"
+    }
+  },
+  "markings": {
+    "0": {
+      "name": "LineMarking_Unknown",
+      "target": "unknown"
+    },
+    "2": {
+      "name": "LineMarking_SolidLine",
+      "target": "solid"
+    },
+    "4": {
+      "name": "LineMarking_DashedLine",
+      "target": "dashed"
+    },
+    "8": {
+      "name": "LineMarking_ShortDashedLine",
+      "target": "dashed"
+    },
+    "16": {
+      "name": "LineMarking_DoubleSolidLine",
+      "target": "solid"
+    },
+    "32": {
+      "name": "LineMarking_DoubleDashedLine",
+      "target": "dashed"
+    },
+    "64": {
+      "name": "LineMarking_LeftSolidRightDashed",
+      "target": "unknown"
+    },
+    "128": {
+      "name": "LineMarking_RightSolidLeftDashed",
+      "target": "unknown"
+    },
+    "256": {
+      "name": "LineMarking_ShadedArea",
+      "target": "unknown"
+    },
+    "512": {
+      "name": "LineMarking_LaneVirtualMarking",
+      "target": "unknown"
+    },
+    "1024": {
+      "name": "LineMarking_IntersectionVirualMarking",
+      "target": "unknown"
+    },
+    "2048": {
+      "name": "LineMarking_CurbVirtualMarking",
+      "target": "unknown"
+    },
+    "4096": {
+      "name": "LineMarking_UnclosedRoad",
+      "target": "unknown"
+    },
+    "8192": {
+      "name": "LineMarking_RoadVirtualLine",
+      "target": "unknown"
+    },
+    "16384": {
+      "name": "LineMarking_DecelerationSolidLine",
+      "target": "solid"
+    },
+    "32768": {
+      "name": "LineMarking_DecelerationDahLine",
+      "target": "dashed"
+    },
+    "65536": {
+      "name": "LineMarking_WaitingDashedLine",
+      "target": "dashed"
+    },
+    "131072": {
+      "name": "LineMarking_ShortSolidLine",
+      "target": "solid"
+    },
+    "262144": {
+      "name": "LineMarking_TrippleDashedLine",
+      "target": "dashed"
+    },
+    "524288": {
+      "name": "LineMarking_TrippleSolidLine",
+      "target": "solid"
+    },
+    "1048576": {
+      "name": "LineMarking_BusLine",
+      "target": "unknown"
+    },
+    "2097152": {
+      "name": "LineMarking_SpikeLine",
+      "target": "unknown"
+    },
+    "4194304": {
+      "name": "LineMarking_TideLine",
+      "target": "unknown"
+    }
+  },
+  "confidence": {
+    "lane_markings": {
+      "scale": 1.0,
+      "integer": false
+    },
+    "road_boundaries": {
+      "scale": 1.0,
+      "integer": false
+    },
+    "stop_lines": {
+      "scale": 100.0,
+      "integer": true
+    },
+    "crosswalks": {
+      "scale": 100.0,
+      "integer": true
+    }
+  },
+  "default_confidence": 1.0,
+  "sources": [
+    {
+      "path": "matrix-lite/sample_export.py",
+      "sha256": "caba3b462ecc58a94f5124c1e7ad6a518c3572f82eea381e7b5623f1e43bef22"
+    },
+    {
+      "path": "matrix-lite/ndm_pack.cc",
+      "sha256": "52e15eff395a931be76c10447e854feeb4f2144675e8bf15027a0c723ad880de"
+    },
+    {
+      "path": "protocol/line.v2.pb.h",
+      "sha256": "e2712bd69b3ed3b5359957c3b0d4369cb40b9db252547c850b28e40b51df3a71"
+    },
+    {
+      "path": "ssm/refactor/structure/static_object.h",
+      "sha256": "6e72997ac5677d02cfdafc72c5251350ab1a1366d269c5713f6dca8234569bd7"
+    },
+    {
+      "path": "ssm/refactor/structure/static_object.cc",
+      "sha256": "26d38245903edc7513166933c32084bacbbe4f8cf215dda97b7519b8ff1c14cf"
+    }
+  ],
+  "notes": [
+    "Rules are based on exporter wire fields and matching protocol/consumer definitions, not inferred from observed numeric magnitudes.",
+    "Known raw fields are authoritative for this source schema; an exporter can incorrectly copy raw object score1 into normalized confidence1 instead of0.01.",
+    "Double/short/waiting/deceleration markings are reduced to the model solid/dashed categories, retaining raw codes and reporting this loss of detail.",
+    "Mixed solid/dashed, colored combinations and virtual/special markings stay unknown; do not invent a side-specific hard boundary.",
+    "Source files are provenance only; runtime does not depend on external repositories."
+  ]
+}

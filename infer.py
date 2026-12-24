@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from datetime import datetime
 import json
 from pathlib import Path
@@ -9,63 +10,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from Dataset.dataset import KINDS, encode_sample
+from Dataset.dataset import KINDS
+# Re-export helpers for existing editor/research callers; implementation is shared.
+from Dataset.input import GEOMETRY_KEYS, xy_array, prepare_sample, encode_input
 from Model.model_factory import build_model
-
-
-GEOMETRY_KEYS = ('lane_markings', 'road_boundaries', 'stop_lines', 'crosswalks')
-
-
-def xy_array(value, name, minimum=1):
-    a = np.asarray(value, dtype=np.float64)
-    if a.ndim != 2 or a.shape[1] != 2 or len(a) < minimum or not np.isfinite(a).all():
-        raise ValueError(f'{name} must contain at least {minimum} finite [x,y] points')
-    return a
-
-
-def prepare_sample(raw, resample_guide=False):
-    """Accept compact user JSON or a dataset row. GT is optional, never an input."""
-    row = dict(raw)
-    row['navigation'] = row.get('navigation', row.get('nav'))
-    guide = xy_array(row.get('reference_line', row.get('guide')), 'guide', 2)
-    if resample_guide:
-        # Sample the first 80 metres; never stretch a short guide to 80 metres.
-        guide = guide[np.r_[True, np.linalg.norm(np.diff(guide, axis=0), axis=1) > 1e-9]]
-        arc = np.r_[0., np.cumsum(np.linalg.norm(np.diff(guide, axis=0), axis=1))]
-        if arc[-1] < 80 - 1e-6:
-            raise ValueError('--resample-guide requires a guide at least 80 m long')
-        guide = np.column_stack([np.interp(np.arange(81), arc, guide[:, k]) for k in range(2)])
-    if guide.shape != (81, 2):
-        raise ValueError('Guide must have 81 points; use --resample-guide for an arbitrary polyline >=80 m')
-    row['reference_line'] = guide.tolist()
-    for key in GEOMETRY_KEYS:
-        objects = row.get(key, [])
-        if not isinstance(objects, list):
-            raise ValueError(f'{key} must be a list of objects with a points field')
-        for i, obj in enumerate(objects):
-            if not isinstance(obj, dict):
-                raise ValueError(f'{key}[{i}] must be an object with a points field')
-            a = xy_array(obj.get('points'), f'{key}[{i}].points', 3 if key in GEOMETRY_KEYS[2:] else 2)
-            if key in GEOMETRY_KEYS[2:]:
-                if len(np.unique(a, axis=0)) < 3:
-                    raise ValueError(f'{key}[{i}] needs at least 3 distinct polygon vertices')
-            confidence = float(obj.get('confidence', 1.))
-            if not np.isfinite(confidence) or not 0 <= confidence <= 1:
-                raise ValueError(f'{key}[{i}].confidence must be in [0,1]')
-        row[key] = objects
-    if 'gt_path' in row:
-        if xy_array(row['gt_path'], 'gt_path').shape != (81, 2):
-            raise ValueError('Optional gt_path must have 81 points')
-    return row
-
-
-def encode_input(row, max_lines, max_points):
-    # The existing dataset encoder validates GT. A local placeholder allows us to
-    # reuse its feature calculation; remove it before calling the model.
-    encoded = encode_sample({**row, 'gt_path': row.get('gt_path', row['reference_line'])},
-                            max_lines=max_lines, max_points=max_points)
-    encoded.pop('gt_path')
-    return encoded
 
 
 def read_sample(path, index):
@@ -152,13 +100,18 @@ def main():
     retained = {k: int((encoded['polyline_attr'][:, i] * encoded['polyline_mask']).sum())
                 for i, k in enumerate(GEOMETRY_KEYS)}
     result = {'checkpoint': str(args.checkpoint.resolve()), 'input': str(args.input.resolve()),
+              'checkpoint_sha256': hashlib.sha256(args.checkpoint.read_bytes()).hexdigest(),
+              'input_sha256': hashlib.sha256(args.input.read_bytes()).hexdigest(),
               'index': args.index, 'device': str(device), 'coordinate_frame': 'ego_x_forward_y_left_m',
               'navigation': row['navigation'], 'supplied_objects': supplied, 'retained_objects': retained,
               'reference_line': row['reference_line'], 'prediction': prediction.tolist(),
               'residual': (prediction - np.asarray(row['reference_line'])).tolist()}
     if 'gt_path' in row:
         error = np.linalg.norm(prediction - np.asarray(row['gt_path']), axis=1)
-        result.update(gt_path=row['gt_path'], ade_m=float(error[1:].mean()), fde_m=float(error[-1]))
+        guide_error = np.linalg.norm(np.asarray(row['reference_line']) - np.asarray(row['gt_path']), axis=1)
+        result.update(gt_path=row['gt_path'], ade_m=float(error[1:].mean()), fde_m=float(error[-1]),
+                      guide_ade_m=float(guide_error[1:].mean()), guide_fde_m=float(guide_error[-1]),
+                      ade_gain_m=float(guide_error[1:].mean() - error[1:].mean()))
     args.output_dir.mkdir(parents=True, exist_ok=False)
     (args.output_dir / 'prediction.json').write_text(json.dumps(result, indent=2) + '\n')
     (args.output_dir / 'input.json').write_text(json.dumps(row, indent=2) + '\n')

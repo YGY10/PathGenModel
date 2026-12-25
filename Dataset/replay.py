@@ -2,16 +2,25 @@
 from __future__ import annotations
 import torch
 from torch.utils.data import Dataset,Sampler
-from Dataset.dataset import PathJSONLDataset
+from Dataset.dataset import PathJSONLDataset, encode_sample
+import json
 
 
 class ReplayDataset(Dataset):
     """Old JSONL already has all valid GT; do not cache the full training pool."""
-    def __init__(self,path):
+    def __init__(self,path,independent_transition_guides=False):
         self.dataset=PathJSONLDataset(path,max_lines=32,max_points=32)
+        self.independent_transition_guides=independent_transition_guides
     def __len__(self):return len(self.dataset)
     def __getitem__(self,index):
-        item=self.dataset[index]
+        if self.independent_transition_guides:
+            from Dataset.transition_guide import rebuild_transition_guide
+            with self.dataset.path.open("rb") as f:
+                f.seek(self.dataset.offsets[index])
+                row=json.loads(f.readline())
+            item=encode_sample(rebuild_transition_guide(row),32,32)
+        else:
+            item=self.dataset[index]
         item['gt_valid_mask']=torch.ones(81,dtype=torch.bool)
         return item
 

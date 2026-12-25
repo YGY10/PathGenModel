@@ -43,6 +43,9 @@ class TransitionConfig:
     guide_shape: str = 'piecewise_linear'
     edge_line_inset_m: float = .25
     scene_mode: str = 'legacy'
+    # None is reserved for reproducing historical datasets. New worlds use
+    # independent approach/departure map errors.
+    guide_start_offset_m: float | None = None
 
     def __post_init__(self):
         if not (1 <= self.lanes_in <= 4 and 1 <= self.lanes_out <= 4
@@ -85,7 +88,8 @@ def linear_guide_anchors(cfg, entry, exit_):
     """Four independent map anchors: approach, entry, exit, departure."""
     x = np.array([-90., cfg.guide_phase_m, cfg.length_m + cfg.guide_phase_m, 241.])
     lateral = np.array([entry+.5, entry+.5, exit_+.5, exit_+.5])*cfg.width_m
-    lateral += cfg.guide_offset_m*np.array([.65, .65, 1., 1.])
+    start = cfg.guide_start_offset_m if cfg.guide_start_offset_m is not None else .65*cfg.guide_offset_m
+    lateral += np.array([start, start, cfg.guide_offset_m, cfg.guide_offset_m])
     return world_xy(x, lateral, cfg)
 
 
@@ -102,8 +106,15 @@ def connection_curve(cfg, entry, exit_, guide=False):
     blend = smooth((x - phase) / cfg.length_m)
     lateral = cfg.width_m * (entry + .5 + (exit_ - entry)*blend)
     if guide:
-        lateral = lateral + cfg.guide_offset_m * (.65 + .35*smooth(x / cfg.length_m))
+        start = cfg.guide_start_offset_m if cfg.guide_start_offset_m is not None else .65*cfg.guide_offset_m
+        lateral = lateral + start + (cfg.guide_offset_m-start)*smooth(x / cfg.length_m)
     return world_xy(x, lateral, cfg)
+
+
+def independent_guide_offsets(seed, max_offset):
+    """World-fixed independent offsets; never derived from GT or perception."""
+    rng = np.random.default_rng([int(seed), 271828])
+    return tuple(float(v) for v in rng.uniform(-max_offset, max_offset, 2))
 
 
 def make_world(seed, preset, guide_shape='piecewise_linear'):
@@ -112,6 +123,9 @@ def make_world(seed, preset, guide_shape='piecewise_linear'):
                            float(rng.uniform(15, 25)), float(rng.uniform(-2, 2)),
                            float(rng.choice([-1, 1])*rng.uniform(.3, .65)),
                            float(rng.uniform(-2, 2)), guide_shape)
+    from dataclasses import replace
+    start, end = independent_guide_offsets(seed, .65)
+    cfg = replace(cfg, guide_start_offset_m=start, guide_offset_m=end)
     wid = f'lane_transition_{seed:010d}'
     x = np.arange(-90., 241., .2)
     blend = smooth(x / cfg.length_m)
@@ -207,6 +221,9 @@ def make_urban_world(seed, preset, guide_shape='piecewise_linear', marking_patte
                            float(rng.uniform(35, 50)), float(rng.uniform(-1, 1)),
                            float(rng.choice([-1, 1])*rng.uniform(.3, .9)),
                            float(rng.uniform(-7, 7)), guide_shape, scene_mode='urban')
+    from dataclasses import replace
+    start, end = independent_guide_offsets(seed, .9)
+    cfg = replace(cfg, guide_start_offset_m=start, guide_offset_m=end)
     wid = f'urban_transition_{seed:010d}'
     x = np.arange(-90., 241., .2)
     blend = smooth(x/cfg.length_m)

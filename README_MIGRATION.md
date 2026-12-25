@@ -1,5 +1,27 @@
 # 在另一台电脑继续研究
 
+## 2026-12-25 最新真实数据与 V1 训练快照
+
+最新快照位于 `research_artifacts/real_reference_20261225/`，沿用分卷和 SHA256 恢复机制。
+包含 1675 帧已审核真实参考线数据（train 1071、val 199、test 405），以及本轮扩展姿态合成数据、
+初始化权重、最新 V1 权重和同测试集对照结果。不包含原始 PACK、原始回灌日志、视频、环境或临时实验目录。
+
+在仓库根目录恢复：
+
+```bash
+python scripts/restore_research_bundle.py --manifest research_artifacts/real_reference_20261225/manifest.json
+```
+
+恢复后可核验训练数据分组，不启动训练：
+
+```bash
+python -c "import json; from scripts.train_real_reference_pilot import load_real; c=json.load(open('configs/train_real_reference_matrix_expanded.json')); print({k:len(v) for k,v in load_real(c).items()})"
+```
+
+最新实验 checkpoint：`outputs/real_reference_matrix_expanded_20261224/best.pt`，step 160。
+它是离线研究权重，不是正式部署基线。若重训，复制配置并指定新的 `output_dir`，以免覆盖历史结果。
+本快照不代替下方 2026-11-28 的历史实验快照。
+
 2026-11-28 迁移快照包含混合 epoch90 权重、精确旧数据、已认可的城市预览及实际 A/B 结果。当前研究状态见[研究交接](RESEARCH_HANDOFF.md)。
 
 ## 新电脑直接执行

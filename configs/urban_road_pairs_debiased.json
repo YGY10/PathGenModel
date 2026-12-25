@@ -1,0 +1,45 @@
+{
+  "seed": 26122417,
+  "kinds": [
+    "junction_left",
+    "junction_straight",
+    "junction_right",
+    "addition_left",
+    "addition_straight",
+    "addition_right"
+  ],
+  "families_per_kind": {
+    "train": 6,
+    "val": 6,
+    "test": 6
+  },
+  "road_amplitudes_m": {
+    "train": [
+      -0.8,
+      0.8
+    ],
+    "val": [
+      -0.8,
+      0.8
+    ],
+    "test": [
+      -1.0,
+      0.0,
+      1.0
+    ]
+  },
+  "qualities": [
+    "clean"
+  ],
+  "max_geometry_attempts": 80,
+  "version": 2,
+  "guide_start_biases_m": [
+    -0.45,
+    0.45
+  ],
+  "guide_end_biases_m": [
+    -0.35,
+    0.35
+  ],
+  "clean_only_pilot": true
+}

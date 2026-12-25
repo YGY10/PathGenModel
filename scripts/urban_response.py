@@ -34,21 +34,52 @@ def road_pairs(rows):
 class PairedReplayBatchSampler(MixedReplayBatchSampler):
     """Sample pair IDs, then emit old rows followed by adjacent (-,+) new rows."""
 
-    def __init__(self, old_count, pairs, old_per_batch, new_per_batch, steps, seed):
+    def __init__(self, old_count, pairs, old_per_batch, new_per_batch, steps, seed, pair_kinds=None):
         if new_per_batch % 2:
             raise ValueError('new_per_batch must be even for complete road pairs')
         self.pairs = pairs
         super().__init__(old_count, len(pairs), old_per_batch, new_per_batch // 2, steps, seed)
+        self.groups = {}
+        if pair_kinds is not None:
+            if len(pair_kinds) != len(pairs):
+                raise ValueError('Need one kind for each pair')
+            for index, kind in enumerate(pair_kinds):
+                self.groups.setdefault(kind, []).append(index)
+            if self.new_per_batch % len(self.groups):
+                raise ValueError('Need equal complete pairs per kind')
+            self.groups = dict(sorted(self.groups.items()))
+            self.per_kind = self.new_per_batch // len(self.groups)
+            if any(len(group) < self.per_kind for group in self.groups.values()):
+                raise ValueError('Insufficient pairs in a kind')
 
     def __iter__(self):
+        # Preserve the original old replay stream. With balanced sampling only
+        # the new pair IDs change; each batch still has the same total size.
+        def stream(group, salt):
+            rng = torch.Generator().manual_seed(self.seed+1000003*self.epoch+salt)
+            while True:
+                yield from (group[j] for j in torch.randperm(len(group),generator=rng).tolist())
+
+        streams = [stream(group, 100+i) for i,group in enumerate(self.groups.values())]
+        mix = torch.Generator().manual_seed(self.seed+1000003*self.epoch+200)
         for batch in super().__iter__():
             old = [i for i in batch if i < self.old_count]
-            new = [self.old_count + j for i in batch if i >= self.old_count
-                   for j in self.pairs[i - self.old_count]]
+            pair_ids = [i-self.old_count for i in batch if i >= self.old_count]
+            if streams:
+                pair_ids = []
+                for it in streams:
+                    chosen = []
+                    while len(chosen) < self.per_kind:
+                        index = next(it)
+                        if index not in chosen:chosen.append(index)
+                    pair_ids.extend(chosen)
+                order = torch.randperm(len(pair_ids),generator=mix).tolist()
+                pair_ids = [pair_ids[i] for i in order]
+            new = [self.old_count+j for i in pair_ids for j in self.pairs[i]]
             yield old + new
 
 
-def response_loss(pred, gt, valid, new_per_batch):
+def response_loss(pred, gt, valid, new_per_batch, region_balance=False):
     """Smooth L1 on XY differences at matched 1 m arc-length stations.
 
     Both roads share the ego frame. Only the new pairs at the end of the batch
@@ -64,5 +95,19 @@ def response_loss(pred, gt, valid, new_per_batch):
         x = torch.where(common.repeat_interleave(2, dim=0).unsqueeze(-1), x, 0.)
         return x[1::2] - x[0::2]
 
-    errors = F.smooth_l1_loss(delta(pred), delta(gt), beta=1., reduction='none').mean(-1)
-    return (errors.sum(1) / common.sum(1).clamp_min(1)).mean()
+    target_delta = delta(gt)
+    errors = F.smooth_l1_loss(delta(pred), target_delta, beta=1., reduction='none').mean(-1)
+    if not region_balance:
+        return (errors.sum(1) / common.sum(1).clamp_min(1)).mean()
+
+    # Each pair contributes a comparable correction signal even if the road
+    # change affects only a short downstream section. The unchanged region
+    # still penalizes unnecessary movement. The labels are used only in loss.
+    changed = common & (target_delta.norm(dim=-1) > .25)
+    quiet = common & ~changed
+    changed_count, quiet_count = changed.sum(1), quiet.sum(1)
+    changed_mean = (errors*changed).sum(1) / changed_count.clamp_min(1)
+    quiet_mean = (errors*quiet).sum(1) / quiet_count.clamp_min(1)
+    wc = .75*(changed_count > 0).to(errors.dtype)
+    wq = .25*(quiet_count > 0).to(errors.dtype)
+    return ((wc*changed_mean + wq*quiet_mean) / (wc+wq).clamp_min(1e-6)).mean()

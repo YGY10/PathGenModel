@@ -52,7 +52,7 @@ def shear(p,amount,axis,start,length):
     return p+amount*smooth((p@axis-start)/length)[...,None]*n
 
 
-def base_family(kind,seed, *, layout=None):
+def base_family(kind,seed, *, layout=None, expand_junction_poses=False):
     rng=np.random.default_rng(seed);nav=kind.rsplit('_',1)[1]
     if kind.startswith('junction'):
         cfg=IntersectionConfig(lane_width_m=float(rng.uniform(3.3,3.8)),
@@ -75,6 +75,10 @@ def base_family(kind,seed, *, layout=None):
         exit_centers=[arm_xy(k,np.linspace(j+1,170,500),-(i+.5)*cfg.lane_width_m)
                       for i in range(spec.num_out[k])]
         route_positions=[('approach_10',se-10),('entry',se)]
+        if expand_junction_poses:
+            route_positions += [(f'inside_{int(frac*100)}', se+frac*(sx-se))
+                                for frac in (.25,.55,.85)]
+            route_positions.append(('after_5',sx+5.))
         parameters=dict(lane_width_m=cfg.lane_width_m,corner_radius_m=cfg.corner_radius_m,
                         num_in=list(spec.num_in),num_out=list(spec.num_out),entry_lane=entry,exit_lane=exit_)
     else:
@@ -85,7 +89,7 @@ def base_family(kind,seed, *, layout=None):
         selected=choices[int(rng.integers(len(choices)))];entry=selected['entry_lane_index'];exit_=selected['exit_lane_index']
         route=np.asarray(selected['gt_world'])
         from dataclasses import replace
-        guide=connection_curve(replace(cfg,guide_offset_m=0.,guide_phase_m=0.),entry,exit_,True)
+        guide=connection_curve(replace(cfg,guide_offset_m=0.,guide_start_offset_m=0.,guide_phase_m=0.),entry,exit_,True)
         x=np.arange(-90,241,.2);count=cfg.lanes_in+(cfg.lanes_out-cfg.lanes_in)*smooth(x/cfg.length_m)
         left=world_xy(x,np.zeros_like(x),cfg);right=world_xy(x,count*cfg.width_m,cfg)
         road=Polygon(np.r_[left,right[::-1]])
@@ -156,12 +160,12 @@ def guide_bank(family,ego,heading,biases, *, independent=False):
     return [p+normal(p)*(bias*weight)[:,None] for bias in biases]
 
 
-def make_family(kind,seed,family_id,amplitudes,biases,qualities, *, version=1,layout=None):
+def make_family(kind,seed,family_id,amplitudes,biases,qualities, *, version=1,layout=None,expand_junction_poses=False):
     modern=version==2
     junction=kind.startswith('junction')
     if modern and not junction and layout not in v2.LAYOUTS:
         raise ValueError('V2 additions require an explicit layout')
-    f=base_family(kind,seed,layout=layout);rows=[];controls=[];labels={};worlds={}
+    f=base_family(kind,seed,layout=layout,expand_junction_poses=expand_junction_poses);rows=[];controls=[];labels={};worlds={}
     if modern:
         p=f['parameters']
         actual_layout=None if junction else (p['entry_lanes'],p['exit_lanes'],p['change_side'])
@@ -189,7 +193,7 @@ def make_family(kind,seed,family_id,amplitudes,biases,qualities, *, version=1,la
                 item=copy.deepcopy(obj);p=np.asarray(obj['points'])
                 item['points']=deform(densify(p,.4) if obj['type'] in ('line','curb') else p).tolist();elements.append(item)
             wid=f'{family_id}_a{amplitude:+.2f}'
-            if pose in ('during_mid','after_5'):
+            if pose in ('during_mid','after_5') or pose.startswith('inside_'):
                 wid+=f'_{pose}'
             truth_key=f'{wid}_{pose}'
             worlds[wid]=dict(parameters=f['parameters'],shear=dict(amplitude_m=amplitude,axis=f['axis'].tolist(),
@@ -323,7 +327,8 @@ def build(cfg,output):
                     seed=cfg['seed']+salt*1000000+ki*10000+slot*100+attempt
                     try:
                         rows,controls,labels,worlds=make_family(kind,seed,family_id,cfg['road_amplitudes_m'][split],
-                            biases,cfg['qualities'],version=version,layout=layout)
+                            biases,cfg['qualities'],version=version,layout=layout,
+                            expand_junction_poses=cfg.get('expand_junction_poses',False))
                         report=validate(rows,labels)
                         break
                     except ValueError as e:
@@ -356,7 +361,9 @@ def build(cfg,output):
         'Full road containment concerns path centre only, not vehicle dynamics or collision clearance.'])
     if version==2:
         manifest.update(v2_sha256=sha(Path(v2.__file__)),observation_profiles=v2.PROFILES)
-        manifest['limitations'][0]='Four addition poses, two junction poses. Later additions use pose-specific downstream shifts.'
+        manifest['limitations'][0]=('Four addition poses, six junction poses including in-turn and departure. Later poses have pose-specific downstream road variants; not sequential frames.'
+                                    if cfg.get('expand_junction_poses',False) else
+                                    'Four addition poses, two junction poses. Later additions use pose-specific downstream shifts.')
         manifest['limitations'][2]='Synthetic perception levels and missing observations are not calibrated to sensor data.'
         for split in reports:
             name=f'{split}_truth.json'

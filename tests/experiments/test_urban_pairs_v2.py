@@ -153,3 +153,29 @@ def test_preflight_rejects_changed_truth_and_config(tmp_path, monkeypatch):
     manifest.write_text(json.dumps(dict(config={}, files=files)))
     issues = preflight(cfg)['issues']
     assert 'Truth changed since generation: val' in issues and 'Dataset config mismatch' in issues
+
+def test_expanded_junction_pose_geometry():
+    f=base_family('junction_left',2712400,expand_junction_poses=True)
+    assert tuple(name for name,_ in f['poses'])==v2.JUNCTION_POSES
+    from Scenario.build_dataset import local_pose
+    for name,s in f['poses']:
+        ego,_=local_pose(f['route'],s)
+        start,length=v2.intervention(f,name,ego)
+        if name.startswith('inside_') or name=='after_5':
+            assert start>=ego@f['axis']+.5-1e-9
+            assert length>0
+    # Find a valid family, just as the generator does. Validate all pair/frame
+    # invariants, actual GT occupancy and complete six-pose grid.
+    for attempt in range(50):
+        try:
+            rows,_,labels,_=make_family('junction_left',26122417+attempt,'expanded',[-.8,.8],
+                v2.guide_offsets(CFG),['clean'],version=2,expand_junction_poses=True)
+            report=validate(rows,labels)
+        except ValueError:
+            continue
+        break
+    else:
+        pytest.fail('Unable to generate an expanded junction family')
+    assert report['samples']==48
+    assert len(road_pairs(rows))==24
+    assert {r['metadata']['pose_name'] for r in rows}==set(v2.JUNCTION_POSES)

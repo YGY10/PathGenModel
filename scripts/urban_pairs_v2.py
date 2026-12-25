@@ -9,6 +9,7 @@ from Scenario.build_dataset import arclength
 LAYOUTS = tuple((a, b, side) for a, b in ((2, 3), (2, 4), (3, 4))
                 for side in ('left', 'right'))
 ADDITION_POSES = ('approach_10', 'entry', 'during_mid', 'after_5')
+JUNCTION_POSES = ('approach_10', 'entry', 'inside_25', 'inside_55', 'inside_85', 'after_5')
 # forward, rear, lateral, lateral offset sigma (m), point sigma (m), miss, gap
 PROFILES = {
     'clean':  (85, 18, 22, 0., 0., 0., 0.),
@@ -20,8 +21,9 @@ PROFILES = {
 def validate_config(cfg):
     if cfg.get('version') != 2:
         raise ValueError('Expected urban pairs version 2')
-    if set(cfg['qualities']) != set(PROFILES) or len(cfg['qualities']) != len(PROFILES):
-        raise ValueError('V2 requires clean, medium and hard')
+    expected_qualities = {'clean'} if cfg.get('clean_only_pilot', False) else set(PROFILES)
+    if set(cfg['qualities']) != expected_qualities or len(cfg['qualities']) != len(expected_qualities):
+        raise ValueError('V2 requires clean, medium and hard, or an explicit clean-only pilot')
     for split in ('train', 'val', 'test'):
         count = cfg['families_per_kind'][split]
         if count < len(LAYOUTS) or count % len(LAYOUTS):
@@ -49,8 +51,10 @@ def addition_poses(route, length):
 def intervention(family, pose, ego):
     # Later poses get their own physical worlds. A common untouched neighbourhood
     # around both egos preserves the frame and the incoming tangent exactly.
-    if pose in ('during_mid', 'after_5'):
-        return float(ego[0] + .5), 35.
+    if pose in ('during_mid', 'after_5') or pose.startswith('inside_'):
+        # Downstream in the exit-arm coordinate, not the ego/world x axis.
+        # Keep the entire ego neighbourhood unchanged in both road variants.
+        return max(float(family['start']),float(ego@family['axis']+.5)), 35.
     return family['start'], family['length']
 
 
@@ -143,7 +147,8 @@ def coverage(rows, cfg, split):
     if set(k for k, _ in counts) != set(cfg['kinds']):
         raise ValueError(f'{split}: unexpected or missing kinds')
     for kind in cfg['kinds']:
-        poses = ADDITION_POSES if kind.startswith('addition') else ('approach_10', 'entry')
+        poses = (ADDITION_POSES if kind.startswith('addition') else
+                 (JUNCTION_POSES if cfg.get('expand_junction_poses',False) else ('approach_10', 'entry')))
         cells = Counter(product(poses, cfg['qualities'], cfg['road_amplitudes_m'][split],
                                 cfg['guide_start_biases_m'], cfg['guide_end_biases_m']))
         groups = [v for (k, _), v in counts.items() if k == kind]

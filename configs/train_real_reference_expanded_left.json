@@ -1,0 +1,42 @@
+{
+  "real_replay_root": "outputs/pathgen_real_pressure_data_20261220/replay",
+  "older_vetted": "outputs/pathgen_real_mix_ab_20261220/vetted_real_samples.jsonl",
+  "older_train_clips": [
+    "left-A",
+    "right-B"
+  ],
+  "older_recording": "261202/0912_older",
+  "recording_split": {
+    "train": [
+      "261130",
+      "261202/110432",
+      "261202/144034",
+      "261211/162233",
+      "261202/0912_older",
+      "261221/103209"
+    ],
+    "val": [
+      "261207/143519",
+      "261215/112403",
+      "261221/144942"
+    ],
+    "test": [
+      "261201/190146",
+      "261214/152408",
+      "261214/154508"
+    ]
+  },
+  "synthetic_train": "outputs/urban_road_pairs/20261224_expanded_poses/audit/train.jsonl",
+  "init_checkpoint": "outputs/urban_response_expanded_poses_20261224/paired_seed42/best.pt",
+  "output_dir": "outputs/real_reference_expanded_left_20261224",
+  "steps": 240,
+  "eval_every": 80,
+  "cpu_threads": 2,
+  "seed": 42,
+  "learning_rate": 2e-05,
+  "real_weight": 1.0,
+  "real_clearance_weight": 1.25,
+  "additional_real_manifests": [
+    "outputs/real_reference_corpus_20261224_v2/manifest.json"
+  ]
+}

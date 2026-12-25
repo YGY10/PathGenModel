@@ -35,9 +35,59 @@ def cross_lateral(path,origin,tangent):
     return hits[0] if len(hits)==1 else None
 
 
-def paired_metrics(pred,rows,truth):
+def observed_geometry(path, row):
+    """Exact continuous reference-line geometry against observed finite segments.
+    Not a vehicle-envelope or ground-truth physical collision certificate.
+    """
+    line = LineString(path)
+    distances = {}
+    for kind, elements in (
+        ('curb', row['road_boundaries']),
+        ('solid', [obj for obj in row['lane_markings'] if obj.get('line_style') == 'solid']),
+    ):
+        distances[kind] = min((line.distance(LineString(obj['points']))
+                               for obj in elements if len(obj['points']) >= 2), default=float('inf'))
+    short = max(0., 1.5-distances['curb'], 1.-distances['solid'])
+    d = np.diff(path, axis=0)
+    ds = np.linalg.norm(d, axis=1)
+    angles = np.unwrap(np.arctan2(d[:,1], d[:,0]))
+    curvature = np.abs(np.diff(angles)) / np.maximum(.05, (ds[:-1]+ds[1:])/2)
+    return short, min(distances.values()) <= 1e-6, float(np.quantile(curvature,.99))
+
+
+def selection_key(metrics):
+    # Higher is better. ADE only breaks ties after road correctness and response.
+    gain = metrics['road_response_gain']
+    spread = metrics['guide_output_spread_m']
+    return (metrics['joint_target_clear_fraction'],
+            -metrics['observed_crossing_fraction'],
+            -abs(1.-gain) if gain is not None else -float('inf'),
+            -spread if spread is not None else -float('inf'),
+            -metrics['ade_valid_m'])
+
+
+def monitor_rows(path, per_scene, seed):
+    # Bounded stratified reservoir: no need to cache the cumbersome old split.
+    if not per_scene:
+        return inspect(path)[0]
+    rng = random.Random(seed)
+    groups = {}; counts = {}
+    with Path(path).open() as f:
+        for line in f:
+            row = json.loads(line)
+            scene = row['metadata']['scene_type']
+            group=groups.setdefault(scene,[]); counts[scene]=counts.get(scene,0)+1
+            if len(group) < per_scene:
+                group.append(row)
+            else:
+                index=rng.randrange(counts[scene])
+                if index < per_scene:group[index]=row
+    return [r for scene in sorted(groups) for r in groups[scene]]
+
+
+def paired_metrics(pred,rows,truth,geometry=False):
     pred=np.asarray(pred);result=summarize(pred,rows);outside=[];pairs={};guides={};coverage=0;exit_errors=[];band_out=[]
-    roads={};targets={};pair_metadata={}
+    roads={};targets={};pair_metadata={};geometry_rows=[]
     for i,r in enumerate(rows):
         md=r['metadata'];key=md['truth_key'];label=truth[key]
         if key not in roads:
@@ -46,6 +96,12 @@ def paired_metrics(pred,rows,truth):
         outside.append(LineString(pred[i]).difference(roads[key]).length)
         actual=cross_lateral(pred[i],label['section_origin'],label['section_tangent'])
         desired=targets[key]
+        if geometry:
+            short,crossed,kappa=observed_geometry(pred[i],r)
+            in_target=(actual is not None and desired is not None and
+                       abs(actual-desired)<=label['parameters']['lane_width_m']/2)
+            geometry_rows.append((short<=.002, crossed, short, kappa,
+                                 in_target and short<=.002 and outside[-1]<=.05))
         if desired is None:raise ValueError('GT missing or ambiguous fixed evaluation section')
         pairs.setdefault(md['road_pair_group'],[]).append((desired,actual))
         pair_metadata[md['road_pair_group']]=md
@@ -68,6 +124,13 @@ def paired_metrics(pred,rows,truth):
         target_exit_band_outside_fraction=float(np.mean(band_out)) if band_out else None,
         centerline_outside_case_fraction=float(np.mean(np.asarray(outside)>.05)),
         guide_output_spread_m=float(np.mean(spread)) if spread else None)
+    if geometry:
+        a=np.asarray(geometry_rows)
+        result.update(observed_clear_fraction=float(a[:,0].mean()),
+                      observed_crossing_fraction=float(a[:,1].mean()),
+                      observed_mean_clearance_shortfall_m=float(a[:,2].mean()),
+                      curvature_p99_p95=float(np.quantile(a[:,3],.95)),
+                      joint_target_clear_fraction=float(a[:,4].mean()))
     result['by_kind']={kind:summarize(pred[ix], [rows[i] for i in ix]) for kind in sorted({r['metadata']['kind'] for r in rows})
         for ix in [[i for i,r in enumerate(rows) if r['metadata']['kind']==kind]]}
     result['by_quality']={q:summarize(pred[ix],[rows[i] for i in ix]) for q in sorted({r['metadata']['quality'] for r in rows})
@@ -196,9 +259,11 @@ def run(cfg,condition,seed,device,resume=None):
     if device.type=='cuda':torch.cuda.manual_seed_all(seed)
     paths=report['paths'];train_key='train' if condition=='paired' else 'train_guide_follows_road'
     train_rows,tm=inspect(paths[train_key]);val_rows,vm=inspect(paths['val'])
+    geometry = cfg.get('geometry_selection',False)
     if set(tm['families'])&set(vm['families']):raise ValueError('Train/val family leakage')
     from train import inspect_split
-    old_tm=inspect_split(paths['old_train']);old_rows,old_vm=inspect(paths['old_val'])
+    old_tm=inspect_split(paths['old_train']);old_vm=inspect_split(paths['old_val'])
+    old_rows=monitor_rows(paths['old_val'],cfg.get('old_monitor_per_scene'),seed)
     if set(old_tm['worlds'])&set(old_vm['worlds']):raise ValueError('Old train/validation overlap')
     if (set(tm['worlds'])|set(vm['worlds']))&(set(old_tm['worlds'])|set(old_vm['worlds'])):raise ValueError('New/old world overlap')
     new=CachedDataset(train_rows);val=CachedDataset(val_rows);old_val=CachedDataset(old_rows)
@@ -229,10 +294,16 @@ def run(cfg,condition,seed,device,resume=None):
     scheduler=torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer,mode='min',factor=.5,patience=4,min_lr=1e-6)
     rp=cfg['replay']
     sampler_type=PairedReplayBatchSampler if paired else MixedReplayBatchSampler
-    sampler=sampler_type(old_tm['samples'],road_pairs(train_rows) if paired else len(new),
-                         rp['old_per_batch'],rp['new_per_batch'],rp['steps_per_epoch'],seed+9000)
+    pair_indices=road_pairs(train_rows) if paired else None
+    sampler_args={}
+    if rp.get('balance_scene_kinds',False):
+        if not paired:
+            raise ValueError('Balanced scene kinds require paired road supervision')
+        sampler_args['pair_kinds']=[train_rows[i]['metadata']['kind'] for i,_ in pair_indices]
+    sampler=sampler_type(old_tm['samples'],pair_indices if paired else len(new),
+                         rp['old_per_batch'],rp['new_per_batch'],rp['steps_per_epoch'],seed+9000,**sampler_args)
     generator=torch.Generator().manual_seed(seed)
-    loader=DataLoader(ConcatDataset([ReplayDataset(paths['old_train']),new]),batch_sampler=sampler,generator=generator,num_workers=0)
+    loader=DataLoader(ConcatDataset([ReplayDataset(paths['old_train'],rp.get('independent_transition_guides',False)),new]),batch_sampler=sampler,generator=generator,num_workers=0)
     out.mkdir(parents=True,exist_ok=True)
     provenance=dict(config=cfg,condition=condition,seed=seed,new_train=tm,new_val=vm,old_train=old_tm,old_val=old_vm,
         init_sha256=report['fingerprints']['init'],source_hashes={str(p):sha(p) for p in [Path('Model/pathgen_model_v1.py'),Path('Model/losses.py'),Path('Dataset/dataset.py')]})
@@ -242,9 +313,12 @@ def run(cfg,condition,seed,device,resume=None):
     if 'data_config' in paths:
         provenance['data_manifest_sha256']=sha(paths['manifest'])
     if paired:
-        for name in ('scripts/urban_response.py','scripts/train_urban_road_pairs.py','Dataset/replay.py'):
+        for name in ('scripts/urban_response.py','scripts/train_urban_road_pairs.py','Dataset/replay.py','Dataset/transition_guide.py','Scenario/build_lane_transition.py'):
             provenance['source_hashes'][name]=sha(Path(name))
         print(f"Pairs: {len(sampler.pairs)}, response weight: {cfg['response_weight']}, output: {out}",flush=True)
+        if sampler.groups:
+            print(f"Balanced pairs per kind each batch: {sampler.per_kind}, pools: " +
+                  str({k:len(v) for k,v in sampler.groups.items()}),flush=True)
     resume_state=None
     if resume:
         resume_state=torch.load(resume,map_location='cpu',weights_only=False)
@@ -254,20 +328,27 @@ def run(cfg,condition,seed,device,resume=None):
     if cfg.get('tensorboard',True):
         from torch.utils.tensorboard import SummaryWriter
         writer=SummaryWriter(str(out/'tensorboard'))
-    val_baseline=paired_metrics(predict(model,val,device,cfg['batch_size']),val_rows,truth)
+    val_baseline=paired_metrics(predict(model,val,device,cfg['batch_size']),val_rows,truth,geometry=geometry)
     old_baseline=summarize(predict(model,old_val,device,cfg['batch_size']),old_rows)
+    clean_old_rows=None
+    if rp.get('independent_transition_guides',False):
+        from Dataset.transition_guide import rebuild_transition_guide
+        clean_old_rows=[rebuild_transition_guide(r) for r in old_rows]
+        clean_old_val=CachedDataset(clean_old_rows)
+        old_baseline['debiased_monitor']=summarize(
+            predict(model,clean_old_val,device,cfg['batch_size']),clean_old_rows)
     print(f'{report["architecture"]} {condition} seed{seed} initial val_ADE={val_baseline["ade_valid_m"]:.4f}m '
           f'response={val_baseline["road_response_gain"]} old_ADE={old_baseline["ade_valid_m"]:.4f}m',flush=True)
-    best=val_baseline['ade_valid_m'];stale=0;start=1
+    best=val_baseline['ade_valid_m'];best_key=selection_key(val_baseline) if geometry else (-best,);stale=0;start=1
     def payload(epoch):
         return dict(epoch=epoch,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict(),
             config=dict(model=asdict(model.cfg),loss=loss_cfg,max_lines=32,max_points=32),
-            provenance=provenance,best_val_ade_m=best,stale_epochs=stale,torch_rng=torch.get_rng_state(),
+            provenance=provenance,best_val_ade_m=best,best_selection_key=best_key,stale_epochs=stale,torch_rng=torch.get_rng_state(),
             generator_rng=generator.get_state(),cuda_rng=torch.cuda.get_rng_state_all() if device.type=='cuda' else None)
     if resume:
         state=resume_state
         model.load_state_dict(state['model']);optimizer.load_state_dict(state['optimizer']);scheduler.load_state_dict(state['scheduler'])
-        best=state['best_val_ade_m'];stale=state['stale_epochs'];start=state['epoch']+1
+        best=state['best_val_ade_m'];best_key=tuple(state.get('best_selection_key',(-best,)));stale=state['stale_epochs'];start=state['epoch']+1
         torch.set_rng_state(state['torch_rng']);generator.set_state(state['generator_rng'])
         if device.type=='cuda':torch.cuda.set_rng_state_all(state['cuda_rng'])
     else:
@@ -279,17 +360,19 @@ def run(cfg,condition,seed,device,resume=None):
             pred=model.forward_batch(batch)
             loss=criterion(pred,batch['gt_path'],valid_mask=batch['gt_valid_mask'])['total']
             if paired:
-                response=response_loss(pred,batch['gt_path'],batch['gt_valid_mask'],rp['new_per_batch'])
+                response=response_loss(pred,batch['gt_path'],batch['gt_valid_mask'],rp['new_per_batch'],
+                                       region_balance=cfg.get('response_region_balance',False))
                 components.append(torch.stack([loss.detach(),response.detach()]))
                 loss=loss+cfg['response_weight']*response
             loss.backward();torch.nn.utils.clip_grad_norm_(model.parameters(),1.);optimizer.step();losses.append(float(loss.detach()))
-        current=paired_metrics(predict(model,val,device,cfg['batch_size']),val_rows,truth)
+        current=paired_metrics(predict(model,val,device,cfg['batch_size']),val_rows,truth,geometry=geometry)
         old=summarize(predict(model,old_val,device,cfg['batch_size']),old_rows)
         guard=old['ade_valid_m']<=old_baseline['ade_valid_m']*(1+cfg['criteria']['old_ade_relative_increase_max'])
         metric=current['ade_valid_m']
         if not cfg.get('fixed_lr',False):scheduler.step(metric)
-        improved=guard and metric<best
-        if improved:best=metric;stale=0
+        key=selection_key(current) if geometry else (-metric,)
+        improved=(guard or not cfg.get('enforce_old_guard',True)) and key>best_key
+        if improved:best=metric;best_key=key;stale=0
         else:stale+=1
         record=dict(epoch=epoch,loss=float(np.mean(losses)),val=current,old_val=old,guard_passed=guard,
                     lr=optimizer.param_groups[0]['lr'],seconds=time.monotonic()-tick)
@@ -309,7 +392,7 @@ def run(cfg,condition,seed,device,resume=None):
         torch.save(payload(epoch),out/'last.pt')
         if improved:torch.save(payload(epoch),out/'best.pt')
         gain=current['road_response_gain'];gain_text=f'{gain:.3f}' if gain is not None else 'missing'
-        print(f'{condition} seed{seed} epoch {epoch}/{cfg["epochs"]} loss={record["loss"]:.5f} val_ADE={metric:.4f}m response={gain_text}{probe_text} old_ADE={old["ade_valid_m"]:.4f}m lr={record["lr"]:.2g} time={record["seconds"]:.1f}s'+(' [best]' if improved else '')+(' [old guard rejected]' if not guard else ''),flush=True)
+        print(f'{condition} seed{seed} epoch {epoch}/{cfg["epochs"]} loss={record["loss"]:.5f} val_ADE={metric:.4f}m response={gain_text}{probe_text} old_ADE={old["ade_valid_m"]:.4f}m lr={record["lr"]:.2g} time={record["seconds"]:.1f}s'+(' [best]' if improved else '')+(' [old guard exceeded; monitor only]' if not guard and not cfg.get('enforce_old_guard',True) else ' [old guard rejected]' if not guard else ''),flush=True)
         if writer:
             for key,value in dict(loss=record['loss'],val_ADE=metric,old_ADE=old['ade_valid_m'],response_gain=gain,lr=record['lr']).items():
                 if value is not None:writer.add_scalar(key,value,epoch)
@@ -321,14 +404,17 @@ def run(cfg,condition,seed,device,resume=None):
     selected=torch.load(out/'best.pt',map_location='cpu',weights_only=False);model.load_state_dict(selected['model'])
     after=predict(model,test,device,cfg['batch_size']);empty=predict(model,test,device,cfg['batch_size'],True)
     after_old=summarize(predict(model,old_val,device,cfg['batch_size']),old_rows)
-    result=paired_metrics(after,test_rows,test_truth);empty_result=paired_metrics(empty,test_rows,test_truth)
+    if clean_old_rows is not None:
+        after_old['debiased_monitor']=summarize(
+            predict(model,clean_old_val,device,cfg['batch_size']),clean_old_rows)
+    result=paired_metrics(after,test_rows,test_truth,geometry=geometry);empty_result=paired_metrics(empty,test_rows,test_truth,geometry=geometry)
     # Always compare with the original V1.
     baseline.load_state_dict(init['model'],strict=True)
     before=predict(baseline.to(device),test,device,cfg['batch_size'])
-    baseline_metrics=paired_metrics(before,test_rows,test_truth)
+    baseline_metrics=paired_metrics(before,test_rows,test_truth,geometry=geometry)
     write(out/'summary.json',dict(architecture=report['architecture'],condition=condition,seed=seed,best_epoch=selected['epoch'],baseline=baseline_metrics,
         selected=result,empty_bev=empty_result,old_baseline=old_baseline,old_selected=after_old,
-        criteria=cfg['criteria'],passes_registered_criteria=registered_success(result,baseline_metrics,after_old,old_baseline,cfg['criteria']),
+        criteria=cfg['criteria'],old_guard_enforced=cfg.get('enforce_old_guard',True),old_monitor_samples=len(old_rows),selection_policy='joint_target_clearance_then_response' if geometry else 'ade',passes_registered_criteria=registered_success(result,baseline_metrics,after_old,old_baseline,cfg['criteria']),
         limitations=['Synthetic formulas shared across independent parameter families; not arbitrary urban generalization.',
                      'Centreline and target exit section only; no vehicle envelope or closed-loop guarantee.']))
     np.savez_compressed(out/'test_predictions.npz',before=before,selected=after,empty_bev=empty,ids=np.array([r['id'] for r in test_rows]))

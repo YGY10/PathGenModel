@@ -1,0 +1,67 @@
+{
+  "real_replay_root": "outputs/pathgen_real_pressure_data_20261220/replay",
+  "older_vetted": "outputs/pathgen_real_mix_ab_20261220/vetted_real_samples.jsonl",
+  "older_train_clips": [
+    "left-A",
+    "right-B"
+  ],
+  "older_recording": "261202/0912_older",
+  "recording_split": {
+    "train": [
+      "261130",
+      "261202/110432",
+      "261202/144034",
+      "261211/162233",
+      "261202/0912_older",
+      "261221/103209",
+      "261221/111244",
+      "261221/140552",
+      "NLOPT回灌数据集/1201091616分流压实线",
+      "261218/104508"
+    ],
+    "val": [
+      "261207/143519",
+      "261215/112403",
+      "261221/144942",
+      "261223"
+    ],
+    "test": [
+      "261201/190146",
+      "261214/152408",
+      "261214/154508",
+      "261221/141752"
+    ]
+  },
+  "synthetic_train": "outputs/urban_road_pairs/20261224_expanded_poses/audit/train.jsonl",
+  "init_checkpoint": "outputs/urban_response_expanded_poses_20261224/paired_seed42/best.pt",
+  "output_dir": "outputs/real_reference_archive_complete_20261224",
+  "steps": 240,
+  "eval_every": 80,
+  "cpu_threads": 2,
+  "seed": 42,
+  "learning_rate": 2e-05,
+  "real_weight": 1.0,
+  "real_clearance_weight": 1.25,
+  "additional_real_manifests": [
+    "outputs/real_reference_corpus_20261224_v2/manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/111244/213937775_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/111244/126927577_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/111244/126921413_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/140552/126922790_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/140552/126923229_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/140552/202559257_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/140552/202557019_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/140552/214746275_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/141752/126923125_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/141752/126922983_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/141752/141703462_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/fork/126920747_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/fork/16965588280_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/fork/17474402090_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/fork/16915916990_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/fork/17316860420_manifest.json",
+    "outputs/real_reference_corpus_20261224_v3/fork/210363477_manifest.json",
+    "outputs/real_reference_corpus_20261224_v4/new104508/55492665_manifest.json",
+    "outputs/real_reference_corpus_20261224_v4/new261223/126920413_manifest.json"
+  ]
+}

@@ -69,3 +69,45 @@ def test_ab_only_changes_weight_and_destination():
     assert a.pop('output_dir') != b.pop('output_dir')
     assert a.pop('response_weight') == 0 < b.pop('response_weight')
     assert a == b and a['fixed_lr'] and a['architecture'] == 'v1'
+
+def test_balanced_sampler_only_changes_new_pairs():
+    kinds = ['junction_left','junction_right','junction_straight',
+             'addition_left','addition_right','addition_straight']
+    labels = [name for i,name in enumerate(kinds) for _ in range(i+2)]
+    pairs = [(2*i,2*i+1) for i in range(len(labels))]
+    control = PairedReplayBatchSampler(20,pairs,4,12,20,9042)
+    balanced = PairedReplayBatchSampler(20,pairs,4,12,20,9042,pair_kinds=labels)
+    first=list(balanced)
+    for a,b in zip(control,first):
+        assert a[:4]==b[:4]
+        assert len(set(b))==16
+        pair_ids=[]
+        for lo,hi in zip(b[4::2],b[5::2]):
+            assert hi==lo+1 and (lo-20)%2==0
+            pair_ids.append((lo-20)//2)
+        assert sorted(labels[i] for i in pair_ids)==sorted(kinds)
+    balanced.set_epoch(2)
+    assert list(balanced)!=first
+    balanced.set_epoch(1)
+    assert list(balanced)==first
+    with pytest.raises(ValueError,match='equal'):
+        PairedReplayBatchSampler(20,pairs,4,10,20,9042,pair_kinds=labels)
+
+def test_region_balanced_response_keeps_quiet_signal():
+    # Identical 1m changed region, but with different lengths of quiet suffix.
+    for n in (5,15):
+        target=torch.zeros(2,n,2)
+        target[1,2:4,1]=1.
+        valid=torch.ones(2,n,dtype=torch.bool)
+        pred=torch.zeros_like(target,requires_grad=True)
+        loss=response_loss(pred,target,valid,2,region_balance=True)
+        assert loss.item()==pytest.approx(.75*.25)
+        loss.backward()
+        assert pred.grad[0,2,1]>0 and pred.grad[1,2,1]<0
+        spurious=target.clone()
+        spurious[1,-1,1]+=1.
+        assert response_loss(spurious,target,valid,2,region_balance=True)>0
+    # All active / all quiet pairs remain normalized.
+    pred=torch.zeros(2,3,2)
+    target=pred.clone();target[1,1:,1]=1.
+    assert response_loss(pred,target,torch.ones(2,3,dtype=torch.bool),2,True).item()==pytest.approx(.25)
